@@ -13,6 +13,7 @@ import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.model.MRequestTransition;
 import org.riskora.request.model.X_RKR_Request_Effect;
 import org.riskora.request.service.OrchestratorService;
+import org.riskora.request.service.RequestAssignmentResolver;
 
 /**
  * Motor do orquestrador: interpreta a config declarativa em runtime.
@@ -33,8 +34,8 @@ public class OrchestratorEngine {
 
     private static final CLogger log = CLogger.getCLogger(OrchestratorEngine.class);
 
-    /** Coluna de vínculo pai/filha adicionada em R_Request (migration de fundação). */
-    public static final String COLUMNNAME_RKR_Parent_Request_ID = "RKR_Parent_Request_ID";
+    // Vínculo pai/filha = campo NATIVO R_Request.R_RequestRelated_ID ("Master Issue"):
+    // filha.R_RequestRelated_ID = pai (mesma direção do helper nativo de "criar a partir de").
 
     private final Properties ctx;
     private final String trxName;
@@ -135,7 +136,7 @@ public class OrchestratorEngine {
                 current.setR_Status_ID(statusId); // salvo no fim de executeAction
                 break;
             case X_RKR_Request_Effect.RKR_TARGETSCOPE_Parent:
-                int parentId = current.get_ValueAsInt(COLUMNNAME_RKR_Parent_Request_ID);
+                int parentId = current.getR_RequestRelated_ID();
                 if (parentId > 0) {
                     MRequest parent = new MRequest(ctx, parentId, trxName);
                     parent.setR_Status_ID(statusId);
@@ -144,7 +145,7 @@ public class OrchestratorEngine {
                 break;
             case X_RKR_Request_Effect.RKR_TARGETSCOPE_Child:
                 List<MRequest> children = new Query(ctx, MRequest.Table_Name,
-                        COLUMNNAME_RKR_Parent_Request_ID + "=? AND IsActive='Y'", trxName)
+                        "R_RequestRelated_ID=? AND IsActive='Y'", trxName)
                         .setParameters(current.get_ID())
                         .list();
                 for (MRequest child : children) {
@@ -162,6 +163,16 @@ public class OrchestratorEngine {
         int groupId = ef.getR_Group_ID() > 0 ? ef.getR_Group_ID() : input.getRouteGroupId();
         int categoryId = ef.getR_Category_ID() > 0 ? ef.getR_Category_ID() : input.getRouteCategoryId();
         int roleId = ef.getAD_Role_ID() > 0 ? ef.getAD_Role_ID() : input.getRouteRoleId();
+        // roteamento automático no pool (papel) quando o modo pede e não veio usuário fixo do runtime
+        if (userId <= 0 && roleId > 0) {
+            String rm = ef.getRKR_RoutingMode();
+            if ("ROUND_ROBIN".equals(rm) || "AI".equals(rm)) {
+                String aaMode = "AI".equals(rm)
+                        ? RequestAssignmentResolver.MODE_AI : RequestAssignmentResolver.MODE_ROUNDROBIN;
+                userId = RequestAssignmentResolver.resolve(roleId, aaMode, ef.getRKR_Message(),
+                        reqContext(target), ctx, trxName);
+            }
+        }
         if (userId > 0)
             target.setSalesRep_ID(userId);
         if (groupId > 0)
@@ -170,6 +181,13 @@ public class OrchestratorEngine {
             target.setR_Category_ID(categoryId);
         if (roleId > 0)
             target.setAD_Role_ID(roleId);
+    }
+
+    private String reqContext(MRequest r) {
+        String t = r.get_ValueAsString("Title");
+        return "Tipo " + r.getR_RequestType_ID()
+                + (Util.isEmpty(t, true) ? "" : " | " + t)
+                + (Util.isEmpty(r.getSummary(), true) ? "" : " | " + r.getSummary());
     }
 
     private int applyCreateChild(MRequest parent, MRequestEffect ef, ActionInput input) {
@@ -183,14 +201,14 @@ public class OrchestratorEngine {
         int userId = input.getRouteUserId();
         int groupId = ef.getR_Group_ID() > 0 ? ef.getR_Group_ID() : input.getRouteGroupId();
         int categoryId = ef.getR_Category_ID() > 0 ? ef.getR_Category_ID() : input.getRouteCategoryId();
-        if (userId > 0)
-            child.setSalesRep_ID(userId);
+        // SalesRep_ID é NOT NULL no R_Request: destino roteado, senão herda o dono da mãe
+        child.setSalesRep_ID(userId > 0 ? userId : parent.getSalesRep_ID());
         if (groupId > 0)
             child.setR_Group_ID(groupId);
         if (categoryId > 0)
             child.setR_Category_ID(categoryId);
 
-        child.set_ValueOfColumn(COLUMNNAME_RKR_Parent_Request_ID, Integer.valueOf(parent.get_ID()));
+        child.setR_RequestRelated_ID(parent.get_ID());
         child.saveEx();
         return child.get_ID();
     }
