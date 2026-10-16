@@ -18,7 +18,7 @@ public class MRequestTransition extends X_RKR_Request_Transition {
     /** Códigos de ação de fábrica (RKR_ActionCode é String livre; aceita custom). */
     public static final String ACTIONCODE_Finalizar = "FINALIZAR";
     public static final String ACTIONCODE_FinalizarPendencia = "FINALIZAR_PENDENCIA";
-    public static final String ACTIONCODE_AguardarTerceiros = "AGUARDAR_TERCEIROS";
+    public static final String ACTIONCODE_Aguardar = "AGUARDAR";
     public static final String ACTIONCODE_Encaminhar = "ENCAMINHAR";
     public static final String ACTIONCODE_Atualizar = "ATUALIZAR";
     public static final String ACTIONCODE_Cancelar = "CANCELAR";
