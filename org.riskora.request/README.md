@@ -17,8 +17,9 @@ install dev&Co ERP **sem** arrastar o resto do `org.riskora.*`.
 - As tabelas `RKR_Request_*` são **só o ruleset declarativo + a fila de notificação**.
 - **Link solicitação → documento satélite é nativo**: `R_Request.AD_Table_ID` +
   `R_Request.Record_ID` (os campos "Tabela / ID do Registro"). Nada novo aqui.
-- **Link solicitação → solicitação (pai/filha) é o gap** fechado na Fase 0:
-  coluna `RKR_Parent_Request_ID` em `R_Request`.
+- **Link solicitação → solicitação (pai/filha)** usa o campo NATIVO
+  `R_Request.R_RequestRelated_ID` ("Related Request / Master Issue"):
+  `filha.R_RequestRelated_ID = pai` (mesma direção do helper nativo "criar a partir de").
 - Vocabulário de efeitos **fechado** (não é mini-BPM; não reimplementa AD_Workflow).
 
 ## Modelo de dados
@@ -33,11 +34,11 @@ IDs de dicionário (AD_Table/AD_Column/AD_Element/AD_Reference) vêm do
 `YYYYMMDDHHMM_RISKORA-REQUEST-ORCHESTRATOR-FOUNDATION.sql` (basename ≤ 60 chars,
 termina com `SELECT register_migration_script(...)`).
 
-### Coluna nova em R_Request (gap da filha)
+### Vínculo pai/filha em R_Request (campo nativo)
 
-| Coluna | Tipo / Ref | Nota |
+| Campo | Tipo | Nota |
 |---|---|---|
-| `RKR_Parent_Request_ID` | Integer (ref 11) + FK físico self → R_Request | Solicitação pai (ticket de origem). NULL = raiz. Fase 0 = Integer (sem AD_Ref_Table); vira Search quando houver UI de config. |
+| `R_RequestRelated_ID` (nativo) | self-FK → R_Request | Solicitação pai (ticket de origem / "Master Issue"). NULL = raiz. Reusa o campo nativo — sem coluna custom (o antigo `RKR_Parent_Request_ID` foi dropado na migration `202610161000`). |
 
 ### RKR_Request_Transition — de-para (status × ação disponível)
 
@@ -131,7 +132,7 @@ advisory lock, scheduler ~10min).
 ## Faseamento
 
 0. **Fundação** (este esqueleto): bundle + migration das `RKR_Request_*` +
-   `RKR_Parent_Request_ID` + models + "criar filha" de 1ª classe.
+   vínculo pai/filha via `R_Request.R_RequestRelated_ID` nativo + models + "criar filha".
 1. **Motor de ação**: engine/service + guards/efeitos SET/REASSIGN/CREATE_CHILD +
    o 1 processo genérico + delegate de invariantes. Piloto: migrar a Central de
    Solicitações do Riskora (6 status lineares já existentes).

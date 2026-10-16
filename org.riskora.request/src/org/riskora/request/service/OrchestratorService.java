@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.compiere.model.MRequest;
 import org.compiere.model.Query;
+import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.model.MRequestTransition;
 
 /**
@@ -63,5 +64,17 @@ public class OrchestratorService {
                         request.getR_Status_ID(), actionCode)
                 .setOrderBy(ORDER_SPECIFIC)
                 .first();
+    }
+
+    /**
+     * Efeitos de uma transição (ordenados por SeqNo). A UI inspeciona pra saber
+     * o que a ação exige (roteamento / criar filha / ConfirmPrompt).
+     */
+    public List<MRequestEffect> getEffects(MRequestTransition tr, String trxName) {
+        return new Query(tr.getCtx(), MRequestEffect.Table_Name,
+                "RKR_Request_Transition_ID=? AND IsActive='Y'", trxName)
+                .setParameters(tr.get_ID())
+                .setOrderBy("SeqNo")
+                .list();
     }
 }
