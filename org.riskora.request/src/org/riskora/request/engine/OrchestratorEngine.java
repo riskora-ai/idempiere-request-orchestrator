@@ -129,9 +129,6 @@ public class OrchestratorEngine {
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_Notify:
                     applyNotify(req, ef, tr, input);
                     break;
-                case X_RKR_Request_Effect.RKR_EFFECTTYPE_GenerateDoc:
-                    log.info("GENERATE_DOC diferido p/ Fase 4 (efeito " + ef.get_ID() + ")");
-                    break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_Validate:
                     break; // já tratado nos guards
                 default:
