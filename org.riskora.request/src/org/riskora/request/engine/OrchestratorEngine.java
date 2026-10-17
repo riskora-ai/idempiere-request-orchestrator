@@ -21,6 +21,7 @@ import org.riskora.request.model.MRequestTransition;
 import org.riskora.request.model.X_RKR_Request_Effect;
 import org.riskora.request.service.OrchestratorService;
 import org.riskora.request.service.RequestAssignmentResolver;
+import org.riskora.request.spi.IRequestGuard;
 import org.riskora.request.spi.IRequestNotifier;
 import org.riskora.request.spi.RequestNotification;
 
@@ -126,13 +127,61 @@ public class OrchestratorEngine {
         return ActionResult.ok("Acao '" + tr.getName() + "' executada.", childId);
     }
 
+    /** Guard (VALIDATE): avalia a regra ANTES dos efeitos mutantes; se reprovar, lança
+     *  AdempiereException e aborta a ação. Guards NOMEADOS são nativos/neutros; regras
+     *  ricas vão pro SPI {@link IRequestGuard} (FormulaParser etc.), se registrado. */
     private void runGuard(MRequest req, MRequestEffect ef) {
         String rule = ef.getRKR_ValidateRule();
         if (Util.isEmpty(rule, true))
             return;
-        // A avaliação da regra (JEXL) exige o FormulaParser (org.riskora.base,
-        // não neutro) — fica pra Fase 2. Por ora o guard existe mas não bloqueia.
-        log.info("VALIDATE: regra nao avaliada ainda (Fase 2): " + rule);
+        String r = rule.trim();
+        String block = null; // null = OK; !=null = mensagem de bloqueio
+
+        if ("HAS_RESPONSIBLE".equalsIgnoreCase(r)) {
+            if (req.getSalesRep_ID() <= 0)
+                block = "Defina um responsável antes de executar esta ação.";
+        } else if ("NO_OPEN_CHILDREN".equalsIgnoreCase(r)) {
+            if (hasOpenChildren(req))
+                block = "Há solicitações relacionadas ainda em aberto — resolva-as antes.";
+        } else if (r.length() > 10 && "FIELD_SET:".equalsIgnoreCase(r.substring(0, 10))) {
+            String col = r.substring(10).trim();
+            Object v = req.get_Value(col);
+            if (v == null || Util.isEmpty(String.valueOf(v), true))
+                block = "Campo obrigatório não preenchido: " + col;
+        } else {
+            // regra não-nomeada → SPI (ex.: JEXL via FormulaParser), se houver
+            IRequestGuard guard = locateGuard();
+            if (guard == null) {
+                log.warning("VALIDATE: regra não reconhecida e sem SPI, ignorada: " + r);
+                return;
+            }
+            block = guard.evaluate(req.get_ID(), r, ctx, trxName);
+            if (Util.isEmpty(block, true))
+                return;
+        }
+
+        if (block != null) {
+            String msg = Util.isEmpty(ef.getRKR_Message(), true) ? block : ef.getRKR_Message();
+            throw new AdempiereException(msg);
+        }
+    }
+
+    /** Tem alguma solicitação relacionada (filha) com status ainda ABERTO (R_Status.IsOpen)? */
+    private boolean hasOpenChildren(MRequest req) {
+        return new Query(ctx, MRequest.Table_Name,
+                "R_RequestRelated_ID=? AND IsActive='Y' AND R_Status_ID IN "
+                        + "(SELECT R_Status_ID FROM R_Status WHERE IsOpen='Y')", trxName)
+                .setParameters(req.get_ID()).count() > 0;
+    }
+
+    private IRequestGuard locateGuard() {
+        try {
+            IServiceHolder<IRequestGuard> ref = Service.locator().locate(IRequestGuard.class);
+            return ref != null ? ref.getService() : null;
+        } catch (Throwable ex) {
+            log.warning("Falha ao localizar IRequestGuard: " + ex.getMessage());
+            return null;
+        }
     }
 
     private void applySetStatus(MRequest current, MRequestEffect ef) {
