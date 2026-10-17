@@ -118,8 +118,10 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
                 String msg = Util.isEmpty(eff[2], true) ? block : eff[2];
                 throw new AdempiereException(msg); // em BEFORE_* aborta o insert/update
             }
+        } else if ("CREATE_RECORD".equals(type)) {
+            new OrchestratorEngine(po.getCtx(), po.get_TrxName()).createRecord(po, effectId);
         } else {
-            log.info("Gatilho: efeito " + type + " via trigger fica pra Fase B (CREATE_RECORD/UPDATE_RECORD). Efeito " + effectId);
+            log.info("Gatilho: efeito " + type + " via trigger ainda não suportado (ex.: UPDATE_RECORD Fase C). Efeito " + effectId);
         }
     }
 

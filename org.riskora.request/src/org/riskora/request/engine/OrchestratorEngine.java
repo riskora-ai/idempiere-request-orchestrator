@@ -1,6 +1,11 @@
 package org.riskora.request.engine;
 
+import java.math.BigDecimal;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Properties;
 
@@ -10,10 +15,14 @@ import org.adempiere.exceptions.AdempiereException;
 import org.compiere.model.MClient;
 import org.compiere.model.MRequest;
 import org.compiere.model.MRequestUpdate;
+import org.compiere.model.MTable;
 import org.compiere.model.MUser;
 import org.compiere.model.PO;
+import org.compiere.model.POInfo;
 import org.compiere.model.Query;
 import org.compiere.util.CLogger;
+import org.compiere.util.DB;
+import org.compiere.util.Env;
 import org.compiere.util.Trx;
 import org.compiere.util.TrxEventListener;
 import org.compiere.util.Util;
@@ -22,6 +31,7 @@ import org.riskora.request.model.MRequestTransition;
 import org.riskora.request.model.X_RKR_Request_Effect;
 import org.riskora.request.service.OrchestratorService;
 import org.riskora.request.service.RequestAssignmentResolver;
+import org.riskora.request.spi.IRequestExpressionEvaluator;
 import org.riskora.request.spi.IRequestGuard;
 import org.riskora.request.spi.IRequestNotifier;
 import org.riskora.request.spi.RequestNotification;
@@ -104,6 +114,9 @@ public class OrchestratorEngine {
                     break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_CreateChild:
                     childId = applyCreateChild(req, ef, input);
+                    break;
+                case "CREATE_RECORD":
+                    createRecord(req, ef);
                     break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_UpdateField:
                     applyUpdateField(req, ef);
@@ -358,6 +371,153 @@ public class OrchestratorEngine {
             return;
         }
         target.set_ValueOfColumn(column, ef.getRKR_NewValue());
+    }
+
+    // ---------------------------------------------------------------------
+    // CREATE_RECORD (Fase B) — efeito genérico cross-entity
+    // ---------------------------------------------------------------------
+
+    /** Entrada p/ o trigger handler: carrega o efeito por ID e cria o registro. */
+    public int createRecord(PO source, int effectId) {
+        return createRecord(source, new MRequestEffect(ctx, effectId, trxName));
+    }
+
+    /**
+     * CREATE_RECORD — cria um registro de QUALQUER AD_Table ({@code RKR_Target_Table_ID})
+     * aplicando o mapa de campos ({@code RKR_Effect_FieldMap}) + link-back
+     * ({@code RKR_LinkMode}). Neutro: manipula o alvo via API genérica de PO. A FONTE é o
+     * registro de origem (request atual numa transição, ou o PO do gatilho).
+     *
+     * @return PK do registro criado, ou 0
+     */
+    public int createRecord(PO source, MRequestEffect ef) {
+        int targetTableId = ef.get_ValueAsInt("RKR_Target_Table_ID");
+        if (targetTableId <= 0) {
+            log.warning("CREATE_RECORD sem RKR_Target_Table_ID (efeito " + ef.get_ID() + ")");
+            return 0;
+        }
+        MTable table = MTable.get(ctx, targetTableId);
+        PO target = table != null ? table.getPO(0, trxName) : null;
+        if (target == null) {
+            log.warning("CREATE_RECORD: tabela alvo inválida " + targetTableId);
+            return 0;
+        }
+        if (source != null && target.get_ColumnIndex("AD_Org_ID") >= 0)
+            target.set_ValueOfColumn("AD_Org_ID", source.getAD_Org_ID());
+
+        applyFieldMap(target, source, ef.get_ID());
+        applyLinkBack(target, source, ef);
+
+        // rede de segurança: R_Request.SalesRep_ID é NOT NULL
+        if (target.get_ColumnIndex("SalesRep_ID") >= 0 && target.get_ValueAsInt("SalesRep_ID") <= 0) {
+            int sr = (source != null && source.get_ColumnIndex("SalesRep_ID") >= 0)
+                    ? source.get_ValueAsInt("SalesRep_ID") : 0;
+            target.set_ValueOfColumn("SalesRep_ID", sr > 0 ? sr : Env.getAD_User_ID(ctx));
+        }
+
+        target.saveEx();
+        return target.get_ID();
+    }
+
+    private void applyFieldMap(PO target, PO source, int effectId) {
+        String sql = "SELECT RKR_TargetColumnName, RKR_SourceKind, RKR_SourceValue "
+                + "FROM RKR_Effect_FieldMap WHERE RKR_Request_Effect_ID=? AND IsActive='Y' ORDER BY SeqNo";
+        PreparedStatement ps = null;
+        ResultSet rs = null;
+        try {
+            ps = DB.prepareStatement(sql, trxName);
+            ps.setInt(1, effectId);
+            rs = ps.executeQuery();
+            while (rs.next()) {
+                String col = rs.getString(1);
+                if (Util.isEmpty(col, true) || target.get_ColumnIndex(col) < 0)
+                    continue;
+                Object raw = resolveMapValue(source, rs.getString(2), rs.getString(3));
+                target.set_ValueOfColumn(col, coerce(target, col, raw));
+            }
+        } catch (Exception ex) {
+            throw new AdempiereException("CREATE_RECORD: falha no mapa de campos: " + ex.getMessage(), ex);
+        } finally {
+            DB.close(rs, ps);
+        }
+    }
+
+    private Object resolveMapValue(PO source, String kind, String val) {
+        if ("CONSTANT".equals(kind))
+            return val;
+        if ("SOURCE_COLUMN".equals(kind))
+            return (source != null && !Util.isEmpty(val, true)) ? source.get_Value(val.trim()) : null;
+        if ("EXPRESSION".equals(kind)) {
+            IRequestExpressionEvaluator ev = locateExpressionEvaluator();
+            if (ev == null) {
+                log.warning("CREATE_RECORD EXPRESSION sem SPI, valor nulo: " + val);
+                return null;
+            }
+            return ev.evaluate(source, val, new HashMap<>());
+        }
+        return null;
+    }
+
+    /** Coerção do valor (sobretudo CONSTANT string) p/ o tipo da coluna alvo. */
+    private Object coerce(PO target, String col, Object v) {
+        if (v == null)
+            return null;
+        POInfo info = POInfo.getPOInfo(target.getCtx(), target.get_Table_ID());
+        int idx = info != null ? info.getColumnIndex(col) : -1;
+        if (idx < 0)
+            return v;
+        Class<?> clazz = info.getColumnClass(idx);
+        String s = String.valueOf(v).trim();
+        try {
+            if (clazz == Integer.class)
+                return Integer.valueOf(s);
+            if (clazz == BigDecimal.class)
+                return new BigDecimal(s);
+            if (clazz == Boolean.class)
+                return "Y".equalsIgnoreCase(s) || "true".equalsIgnoreCase(s);
+            if (clazz == Timestamp.class)
+                return Timestamp.valueOf(s.length() <= 10 ? s + " 00:00:00" : s);
+        } catch (Exception ex) {
+            log.warning("CREATE_RECORD: coerção " + col + "=" + s + " p/ " + clazz.getSimpleName() + " falhou: " + ex.getMessage());
+        }
+        return v;
+    }
+
+    private void applyLinkBack(PO target, PO source, MRequestEffect ef) {
+        String mode = ef.get_ValueAsString("RKR_LinkMode");
+        if (Util.isEmpty(mode, true) || "NONE".equals(mode) || source == null)
+            return;
+        int sourceId = source.get_ID();
+        switch (mode) {
+            case "NATIVE_REQUEST":
+                if (target.get_ColumnIndex("AD_Table_ID") >= 0)
+                    target.set_ValueOfColumn("AD_Table_ID", source.get_Table_ID());
+                if (target.get_ColumnIndex("Record_ID") >= 0)
+                    target.set_ValueOfColumn("Record_ID", sourceId);
+                break;
+            case "RELATED_REQUEST":
+                if (target.get_ColumnIndex("R_RequestRelated_ID") >= 0)
+                    target.set_ValueOfColumn("R_RequestRelated_ID", sourceId);
+                break;
+            case "FK_COLUMN":
+                String fk = ef.get_ValueAsString("RKR_LinkColumnName");
+                if (!Util.isEmpty(fk, true) && target.get_ColumnIndex(fk) >= 0)
+                    target.set_ValueOfColumn(fk, sourceId);
+                break;
+            default:
+                log.warning("CREATE_RECORD: RKR_LinkMode desconhecido: " + mode);
+        }
+    }
+
+    private IRequestExpressionEvaluator locateExpressionEvaluator() {
+        try {
+            IServiceHolder<IRequestExpressionEvaluator> ref =
+                    Service.locator().locate(IRequestExpressionEvaluator.class);
+            return ref != null ? ref.getService() : null;
+        } catch (Throwable ex) {
+            log.warning("Falha ao localizar IRequestExpressionEvaluator: " + ex.getMessage());
+            return null;
+        }
     }
 
     private void appendTimeline(MRequest req, MRequestTransition tr, ActionInput input, int childId) {
