@@ -120,8 +120,10 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             }
         } else if ("CREATE_RECORD".equals(type)) {
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).createRecord(po, effectId);
+        } else if ("UPDATE_RECORD".equals(type)) {
+            new OrchestratorEngine(po.getCtx(), po.get_TrxName()).updateRecord(po, effectId);
         } else {
-            log.info("Gatilho: efeito " + type + " via trigger ainda não suportado (ex.: UPDATE_RECORD Fase C). Efeito " + effectId);
+            log.info("Gatilho: efeito " + type + " via trigger ainda não suportado. Efeito " + effectId);
         }
     }
 

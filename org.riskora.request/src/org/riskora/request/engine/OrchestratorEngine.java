@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.adempiere.base.IServiceHolder;
 import org.adempiere.base.Service;
@@ -118,6 +120,9 @@ public class OrchestratorEngine {
                 case "CREATE_RECORD":
                     createRecord(req, ef);
                     break;
+                case "UPDATE_RECORD":
+                    updateRecord(req, ef);
+                    break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_UpdateField:
                     applyUpdateField(req, ef);
                     break;
@@ -191,22 +196,31 @@ public class OrchestratorEngine {
     }
 
     /**
-     * Guard {@code NO_DUPLICATE:col1,col2,...} — bloqueia se já existe OUTRA solicitação
-     * ATIVA e NÃO-ENCERRADA com a mesma chave (as colunas dadas), excluindo a própria.
-     * Reutilizável pelo trigger handler (anti-duplicação em {@code BEFORE_NEW}), por isso
-     * estático e operando sobre um {@link PO} cru (pode ainda não estar salvo).
+     * Guard {@code NO_DUPLICATE:col1,col2,...} — bloqueia se já existe OUTRO registro ATIVO
+     * com a mesma chave (as colunas dadas), excluindo o próprio. GENÉRICO: consulta a PRÓPRIA
+     * tabela da origem (não só R_Request), então vale pra anti-duplicação de qualquer tabela
+     * configurada num gatilho. Em tabelas com {@code R_Status_ID} (R_Request), restringe aos
+     * status NÃO-encerrados (dá pra recriar se a anterior foi fechada); nas demais, só IsActive.
+     * Estático e sobre {@link PO} cru (pode ainda não estar salvo).
      *
      * @return mensagem de bloqueio se achar duplicata; {@code null} se OK
      */
     static String checkNoDuplicate(PO src, String spec, String trxName) {
         if (src == null || Util.isEmpty(spec, true))
             return null;
-        StringBuilder where = new StringBuilder(
-                "IsActive='Y' AND R_Status_ID IN (SELECT R_Status_ID FROM R_Status WHERE COALESCE(IsClosed,'N')='N')");
+        POInfo info = POInfo.getPOInfo(src.getCtx(), src.get_Table_ID());
+        boolean hasActive = info != null && info.getColumnIndex("IsActive") >= 0;
+        boolean hasStatus = info != null && info.getColumnIndex("R_Status_ID") >= 0;
+        String[] keys = src.get_KeyColumns();
+        String keyCol = (keys != null && keys.length == 1) ? keys[0] : null;
+
+        StringBuilder where = new StringBuilder(hasActive ? "IsActive='Y'" : "1=1");
+        if (hasStatus) // tabelas com status: só duplica entre status NÃO-encerrados
+            where.append(" AND R_Status_ID IN (SELECT R_Status_ID FROM R_Status WHERE COALESCE(IsClosed,'N')='N')");
         java.util.List<Object> params = new java.util.ArrayList<>();
         int selfId = src.get_ID();
-        if (selfId > 0) {
-            where.append(" AND R_Request_ID<>?");
+        if (selfId > 0 && keyCol != null) {
+            where.append(" AND ").append(keyCol).append("<>?");
             params.add(selfId);
         }
         int keyCount = 0;
@@ -229,9 +243,9 @@ public class OrchestratorEngine {
         }
         if (keyCount == 0)
             return null; // sem chave = não há o que deduplicar
-        int n = new Query(src.getCtx(), MRequest.Table_Name, where.toString(), trxName)
+        int n = new Query(src.getCtx(), src.get_TableName(), where.toString(), trxName)
                 .setParameters(params.toArray()).count();
-        return n > 0 ? "Já existe uma solicitação ativa para este registro." : null;
+        return n > 0 ? "Já existe um registro ativo com esta chave." : null;
     }
 
     /**
@@ -417,6 +431,61 @@ public class OrchestratorEngine {
 
         target.saveEx();
         return target.get_ID();
+    }
+
+    // ---------------------------------------------------------------------
+    // UPDATE_RECORD (Fase C) — atualiza registro(s) de outra tabela
+    // ---------------------------------------------------------------------
+
+    /** Entrada p/ o trigger handler: carrega o efeito por ID e atualiza o(s) registro(s). */
+    public int updateRecord(PO source, int effectId) {
+        return updateRecord(source, new MRequestEffect(ctx, effectId, trxName));
+    }
+
+    /**
+     * UPDATE_RECORD — localiza registro(s) da tabela {@code RKR_Target_Table_ID} via
+     * {@code RKR_TargetLocator} (WHERE com tokens {@code @coluna@} da origem) e aplica o mapa
+     * de campos + link-back em cada um. Generaliza UPDATE_FIELD (que só mexe no request).
+     *
+     * @return quantos registros foram atualizados
+     */
+    public int updateRecord(PO source, MRequestEffect ef) {
+        int targetTableId = ef.get_ValueAsInt("RKR_Target_Table_ID");
+        String locator = ef.get_ValueAsString("RKR_TargetLocator");
+        if (targetTableId <= 0 || Util.isEmpty(locator, true)) {
+            log.warning("UPDATE_RECORD sem RKR_Target_Table_ID/RKR_TargetLocator (efeito " + ef.get_ID() + ")");
+            return 0;
+        }
+        MTable table = MTable.get(ctx, targetTableId);
+        if (table == null)
+            return 0;
+        List<Object> params = new ArrayList<>();
+        String where = resolveLocatorTokens(locator, source, params);
+        List<PO> targets = new Query(ctx, table.getTableName(), where, trxName)
+                .setParameters(params.toArray()).list();
+        int count = 0;
+        for (PO target : targets) {
+            applyFieldMap(target, source, ef.get_ID());
+            applyLinkBack(target, source, ef);
+            target.saveEx();
+            count++;
+        }
+        log.info("UPDATE_RECORD atualizou " + count + " registro(s) de " + table.getTableName()
+                + " (efeito " + ef.get_ID() + ")");
+        return count;
+    }
+
+    /** Substitui tokens {@code @coluna@} do locator por {@code ?} + params lidos da origem. */
+    private String resolveLocatorTokens(String locator, PO source, List<Object> params) {
+        Matcher m = Pattern.compile("@(\\w+)@").matcher(locator);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            Object v = source != null ? source.get_Value(m.group(1)) : null;
+            params.add(v);
+            m.appendReplacement(sb, "?");
+        }
+        m.appendTail(sb);
+        return sb.toString();
     }
 
     private void applyFieldMap(PO target, PO source, int effectId) {
