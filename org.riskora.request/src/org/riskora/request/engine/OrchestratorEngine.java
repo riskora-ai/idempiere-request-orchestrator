@@ -1,19 +1,28 @@
 package org.riskora.request.engine;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 
+import org.adempiere.base.IServiceHolder;
+import org.adempiere.base.Service;
 import org.adempiere.exceptions.AdempiereException;
+import org.compiere.model.MClient;
 import org.compiere.model.MRequest;
 import org.compiere.model.MRequestUpdate;
+import org.compiere.model.MUser;
 import org.compiere.model.Query;
 import org.compiere.util.CLogger;
+import org.compiere.util.Trx;
+import org.compiere.util.TrxEventListener;
 import org.compiere.util.Util;
 import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.model.MRequestTransition;
 import org.riskora.request.model.X_RKR_Request_Effect;
 import org.riskora.request.service.OrchestratorService;
 import org.riskora.request.service.RequestAssignmentResolver;
+import org.riskora.request.spi.IRequestNotifier;
+import org.riskora.request.spi.RequestNotification;
 
 /**
  * Motor do orquestrador: interpreta a config declarativa em runtime.
@@ -39,6 +48,9 @@ public class OrchestratorEngine {
 
     private final Properties ctx;
     private final String trxName;
+    // notificações do efeito NOTIFY são colhidas aqui e disparadas APÓS o commit
+    // (Trx.afterCommit) — nunca segurar a trx da ação durante o SMTP (freeze de prod).
+    private final List<RequestNotification> pendingNotifications = new ArrayList<>();
 
     public OrchestratorEngine(Properties ctx, String trxName) {
         this.ctx = ctx;
@@ -95,7 +107,7 @@ public class OrchestratorEngine {
                     applyUpdateField(req, ef);
                     break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_Notify:
-                    log.info("NOTIFY diferido p/ Fase 3 (efeito " + ef.get_ID() + ")");
+                    applyNotify(req, ef, tr, input);
                     break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_GenerateDoc:
                     log.info("GENERATE_DOC diferido p/ Fase 4 (efeito " + ef.get_ID() + ")");
@@ -109,6 +121,7 @@ public class OrchestratorEngine {
 
         req.saveEx();
         appendTimeline(req, tr, input, childId);
+        flushNotifications(); // dispara após o commit (ou já, se autocommit)
 
         return ActionResult.ok("Acao '" + tr.getName() + "' executada.", childId);
     }
@@ -239,5 +252,145 @@ public class OrchestratorEngine {
         MRequestUpdate upd = new MRequestUpdate(req);
         upd.setResult(sb.toString());
         upd.saveEx();
+    }
+
+    // =========================================================================
+    // NOTIFY (Fase 3) — colhe destinatários + mensagem; envia APÓS o commit.
+    // =========================================================================
+
+    /** Colhe uma notificação: resolve alvo(s) pelo escopo, destinatários (pool do
+     *  papel OU responsável) e mensagem; guarda pra disparar após o commit. */
+    private void applyNotify(MRequest req, MRequestEffect ef, MRequestTransition tr, ActionInput input) {
+        String scope = ef.getRKR_TargetScope();
+        if (scope == null)
+            scope = X_RKR_Request_Effect.RKR_TARGETSCOPE_Current;
+        for (MRequest t : resolveScopeTargets(req, scope)) {
+            List<Integer> recipients = resolveRecipients(t, ef);
+            if (recipients.isEmpty()) {
+                log.warning("NOTIFY sem destinatario para #" + t.getDocumentNo() + " (efeito " + ef.get_ID() + ")");
+                continue;
+            }
+            String subject = "Solicitacao #" + t.getDocumentNo() + " - " + tr.getName();
+            String body = buildNotifyBody(t, ef, tr, input);
+            pendingNotifications.add(new RequestNotification(
+                    t.get_ID(), t.getDocumentNo(), recipients, subject, body, tr.getRKR_ActionCode()));
+        }
+    }
+
+    /** Alvos pelo escopo: CURRENT=a própria, PARENT=a mãe, CHILD=as filhas (via R_RequestRelated_ID). */
+    private List<MRequest> resolveScopeTargets(MRequest req, String scope) {
+        List<MRequest> out = new ArrayList<>();
+        if (X_RKR_Request_Effect.RKR_TARGETSCOPE_Parent.equals(scope)) {
+            int pid = req.getR_RequestRelated_ID();
+            if (pid > 0) {
+                MRequest p = new MRequest(ctx, pid, trxName);
+                if (p.get_ID() == pid) out.add(p);
+            }
+        } else if (X_RKR_Request_Effect.RKR_TARGETSCOPE_Child.equals(scope)) {
+            out.addAll(new Query(ctx, MRequest.Table_Name, "R_RequestRelated_ID=? AND IsActive='Y'", trxName)
+                    .setParameters(req.get_ID()).list());
+        } else {
+            out.add(req); // CURRENT (default)
+        }
+        return out;
+    }
+
+    /** Destinatários: se o efeito fixa papel (AD_Role_ID), todo o pool ativo; senão, o responsável. */
+    private List<Integer> resolveRecipients(MRequest t, MRequestEffect ef) {
+        List<Integer> out = new ArrayList<>();
+        if (ef.getAD_Role_ID() > 0) {
+            int[] ids = new Query(ctx, MUser.Table_Name,
+                    "IsActive='Y' AND AD_User_ID IN (SELECT AD_User_ID FROM AD_User_Roles WHERE AD_Role_ID=? AND IsActive='Y')",
+                    trxName).setParameters(ef.getAD_Role_ID()).getIDs();
+            for (int id : ids)
+                out.add(Integer.valueOf(id));
+            return out;
+        }
+        if (t.getSalesRep_ID() > 0)
+            out.add(Integer.valueOf(t.getSalesRep_ID()));
+        return out;
+    }
+
+    /** Corpo: RKR_Message com tokens ({numero}/{titulo}/{resumo}/{acao}/{nota}/{responsavel}) ou padrão. */
+    private String buildNotifyBody(MRequest t, MRequestEffect ef, MRequestTransition tr, ActionInput input) {
+        String title = t.get_ValueAsString("Title");
+        if (Util.isEmpty(title, true))
+            title = t.getSummary();
+        String tmpl = ef.getRKR_Message();
+        if (Util.isEmpty(tmpl, true))
+            return "A solicitacao #" + t.getDocumentNo()
+                    + (Util.isEmpty(title, true) ? "" : " - " + title)
+                    + " teve a acao \"" + tr.getName() + "\""
+                    + (Util.isEmpty(input.getNote(), true) ? "" : ": " + input.getNote()) + ".";
+        return tmpl
+                .replace("{numero}", nz(t.getDocumentNo()))
+                .replace("{nro}", nz(t.getDocumentNo()))
+                .replace("{titulo}", nz(title))
+                .replace("{resumo}", nz(t.getSummary()))
+                .replace("{acao}", nz(tr.getName()))
+                .replace("{nota}", nz(input.getNote()))
+                .replace("{responsavel}", t.getSalesRep_ID() > 0 ? userName(t.getSalesRep_ID()) : "");
+    }
+
+    private String userName(int userId) {
+        MUser u = MUser.get(ctx, userId);
+        return u != null ? u.getName() : ("#" + userId);
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
+    }
+
+    /** Dispara as notificações colhidas APÓS o commit (Trx.afterCommit) — sem segurar
+     *  a trx durante o envio. Sem trx (autocommit), envia já. */
+    private void flushNotifications() {
+        if (pendingNotifications.isEmpty())
+            return;
+        final List<RequestNotification> toSend = new ArrayList<>(pendingNotifications);
+        pendingNotifications.clear();
+        Trx trx = Util.isEmpty(trxName, true) ? null : Trx.get(trxName, false);
+        if (trx != null) {
+            trx.addTrxEventListener(new TrxEventListener() {
+                @Override public void afterCommit(Trx t, boolean success) { if (success) sendAll(toSend); }
+                @Override public void afterRollback(Trx t, boolean success) { }
+                @Override public void afterClose(Trx t) { }
+            });
+        } else {
+            sendAll(toSend);
+        }
+    }
+
+    /** Entrega fora da trx da ação: SPI rico (Riskora, se registrado) OU e-mail nativo. */
+    private void sendAll(List<RequestNotification> list) {
+        IRequestNotifier notifier = null;
+        try {
+            IServiceHolder<IRequestNotifier> ref = Service.locator().locate(IRequestNotifier.class);
+            notifier = ref != null ? ref.getService() : null;
+        } catch (Throwable ex) {
+            log.warning("Falha ao localizar IRequestNotifier: " + ex.getMessage());
+        }
+        for (RequestNotification n : list) {
+            try {
+                if (notifier != null)
+                    notifier.notify(n, ctx, null);
+                else
+                    sendNativeEmail(n);
+            } catch (Throwable ex) {
+                log.warning("NOTIFY falhou para #" + n.getDocumentNo() + ": " + ex.getMessage());
+            }
+        }
+    }
+
+    /** Fallback neutro: e-mail do iDempiere pro(s) AD_User destino. */
+    private void sendNativeEmail(RequestNotification n) {
+        MClient client = MClient.get(ctx);
+        for (Integer uid : n.getRecipientUserIds()) {
+            if (uid == null || uid.intValue() <= 0)
+                continue;
+            boolean ok = client.sendEMail(uid.intValue(), n.getSubject(), n.getBody(), null);
+            if (!ok)
+                log.warning("NOTIFY: e-mail nao enviado ao user " + uid + " (#" + n.getDocumentNo()
+                        + ") — verifique AD_User.EMail e SMTP");
+        }
     }
 }
