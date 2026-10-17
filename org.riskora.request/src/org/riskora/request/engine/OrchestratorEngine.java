@@ -11,6 +11,7 @@ import org.compiere.model.MClient;
 import org.compiere.model.MRequest;
 import org.compiere.model.MRequestUpdate;
 import org.compiere.model.MUser;
+import org.compiere.model.PO;
 import org.compiere.model.Query;
 import org.compiere.util.CLogger;
 import org.compiere.util.Trx;
@@ -148,6 +149,8 @@ public class OrchestratorEngine {
             Object v = req.get_Value(col);
             if (v == null || Util.isEmpty(String.valueOf(v), true))
                 block = "Campo obrigatório não preenchido: " + col;
+        } else if (r.length() > 13 && "NO_DUPLICATE:".equalsIgnoreCase(r.substring(0, 13))) {
+            block = checkNoDuplicate(req, r.substring(13), trxName);
         } else {
             // regra não-nomeada → SPI (ex.: JEXL via FormulaParser), se houver
             IRequestGuard guard = locateGuard();
@@ -172,6 +175,50 @@ public class OrchestratorEngine {
                 "R_RequestRelated_ID=? AND IsActive='Y' AND R_Status_ID IN "
                         + "(SELECT R_Status_ID FROM R_Status WHERE IsOpen='Y')", trxName)
                 .setParameters(req.get_ID()).count() > 0;
+    }
+
+    /**
+     * Guard {@code NO_DUPLICATE:col1,col2,...} — bloqueia se já existe OUTRA solicitação
+     * ATIVA e NÃO-ENCERRADA com a mesma chave (as colunas dadas), excluindo a própria.
+     * Reutilizável pelo trigger handler (anti-duplicação em {@code BEFORE_NEW}), por isso
+     * estático e operando sobre um {@link PO} cru (pode ainda não estar salvo).
+     *
+     * @return mensagem de bloqueio se achar duplicata; {@code null} se OK
+     */
+    static String checkNoDuplicate(PO src, String spec, String trxName) {
+        if (src == null || Util.isEmpty(spec, true))
+            return null;
+        StringBuilder where = new StringBuilder(
+                "IsActive='Y' AND R_Status_ID IN (SELECT R_Status_ID FROM R_Status WHERE COALESCE(IsClosed,'N')='N')");
+        java.util.List<Object> params = new java.util.ArrayList<>();
+        int selfId = src.get_ID();
+        if (selfId > 0) {
+            where.append(" AND R_Request_ID<>?");
+            params.add(selfId);
+        }
+        int keyCount = 0;
+        for (String raw : spec.split(",")) {
+            String col = raw.trim();
+            if (col.isEmpty())
+                continue;
+            if (!col.matches("[A-Za-z0-9_]+")) { // só identificadores — config é de admin, mas defende SQLi
+                log.warning("NO_DUPLICATE: coluna inválida ignorada: " + col);
+                continue;
+            }
+            Object v = src.get_Value(col);
+            if (v == null) {
+                where.append(" AND ").append(col).append(" IS NULL");
+            } else {
+                where.append(" AND ").append(col).append("=?");
+                params.add(v);
+            }
+            keyCount++;
+        }
+        if (keyCount == 0)
+            return null; // sem chave = não há o que deduplicar
+        int n = new Query(src.getCtx(), MRequest.Table_Name, where.toString(), trxName)
+                .setParameters(params.toArray()).count();
+        return n > 0 ? "Já existe uma solicitação ativa para este registro." : null;
     }
 
     private IRequestGuard locateGuard() {
