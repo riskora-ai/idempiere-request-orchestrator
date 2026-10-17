@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.1.0" configuration-policy="optional" immediate="true" name="org.riskora.request.component.RequestTriggerEventHandler">
+   <implementation class="org.riskora.request.component.RequestTriggerEventHandler"/>
+   <reference bind="bindEventManager" cardinality="1..1" interface="org.adempiere.base.event.IEventManager" name="IEventManager" policy="static" unbind="unbindEventManager"/>
+   <service>
+      <provide interface="org.riskora.request.component.RequestTriggerEventHandler"/>
+   </service>
+</scr:component>

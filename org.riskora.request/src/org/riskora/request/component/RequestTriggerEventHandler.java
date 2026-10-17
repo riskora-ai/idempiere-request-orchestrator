@@ -1,0 +1,232 @@
+package org.riskora.request.component;
+
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.adempiere.base.Service;
+import org.adempiere.base.IServiceHolder;
+import org.adempiere.base.event.AbstractEventHandler;
+import org.adempiere.base.event.IEventTopics;
+import org.adempiere.exceptions.AdempiereException;
+import org.compiere.model.MRequest;
+import org.compiere.model.PO;
+import org.compiere.util.CLogger;
+import org.compiere.util.DB;
+import org.compiere.util.Env;
+import org.compiere.util.Util;
+import org.osgi.service.event.Event;
+import org.riskora.request.engine.ActionInput;
+import org.riskora.request.engine.OrchestratorEngine;
+import org.riskora.request.spi.IRequestExpressionEvaluator;
+
+/**
+ * Motor de GATILHOS por evento, config-driven (Fase A da camada de automação).
+ * Lê {@code RKR_Request_Trigger} e registra dinamicamente os eventos de modelo das
+ * tabelas observadas. Ao disparar, avalia a condição JEXL (via SPI) e executa:
+ * <ul>
+ *   <li>um efeito {@code VALIDATE} → roda o guard sobre o PO de origem; se reprovar,
+ *       lança {@code AdempiereException} (em {@code BEFORE_*} isso ABORTA o insert/update —
+ *       é como a anti-duplicação {@code NO_DUPLICATE} funciona);</li>
+ *   <li>uma transição → dispara {@code OrchestratorEngine.executeAction} (origem R_Request).</li>
+ * </ul>
+ *
+ * <p>Efeitos genéricos cross-entity ({@code CREATE_RECORD}/{@code UPDATE_RECORD}) ficam
+ * pra Fase B. Contraste com o Udiaço: lá o event handler era hardcoded; aqui é config.
+ */
+public class RequestTriggerEventHandler extends AbstractEventHandler {
+
+    private static final CLogger log = CLogger.getCLogger(RequestTriggerEventHandler.class);
+
+    @Override
+    protected void initialize() {
+        // Registra os eventos de modelo das tabelas observadas por gatilhos ATIVOS.
+        // Mudança em quais tabelas/eventos observar só reflete em restart (aceitável);
+        // condição/efeito de cada gatilho são lidos FRESCOS por evento.
+        Map<String, Set<String>> byTopic = new HashMap<>(); // topic -> tableNames
+        String sql = "SELECT DISTINCT t.TableName, trg.RKR_TriggerEvent "
+                + "FROM RKR_Request_Trigger trg JOIN AD_Table t ON t.AD_Table_ID=trg.AD_Table_ID "
+                + "WHERE trg.IsActive='Y'";
+        PreparedStatement ps = null; ResultSet rs = null;
+        try {
+            ps = DB.prepareStatement(sql, null);
+            rs = ps.executeQuery();
+            while (rs.next()) {
+                String tableName = rs.getString(1);
+                String topic = topicFor(rs.getString(2));
+                if (topic == null || Util.isEmpty(tableName, true)) continue;
+                byTopic.computeIfAbsent(topic, k -> new HashSet<>()).add(tableName);
+            }
+        } catch (Exception ex) {
+            // DB pode não estar pronto no boot, ou tabela ainda não migrada: fail-safe.
+            log.warning("RequestTriggerEventHandler: sem gatilhos registrados (" + ex.getMessage() + ")");
+        } finally {
+            DB.close(rs, ps);
+        }
+        for (Map.Entry<String, Set<String>> e : byTopic.entrySet())
+            for (String tableName : e.getValue())
+                registerTableEvent(e.getKey(), tableName);
+        if (!byTopic.isEmpty())
+            log.info("Gatilhos do orquestrador registrados: " + byTopic);
+    }
+
+    @Override
+    protected void doHandleEvent(Event event) {
+        PO po = getPO(event);
+        if (po == null) return;
+        String evt = eventFor(event.getTopic());
+        if (evt == null) return;
+
+        List<Object[]> triggers = loadTriggers(po.get_Table_ID(), evt, po.get_TrxName());
+        if (triggers.isEmpty()) return;
+
+        for (Object[] t : triggers) {
+            // t = {triggerId, condition, watchCols, effectId, transitionId}
+            String condition = (String) t[1];
+            String watchCols = (String) t[2];
+            int effectId = (Integer) t[3];
+            int transitionId = (Integer) t[4];
+
+            // *_CHANGE: só dispara se uma das colunas observadas mudou
+            if ((evt.endsWith("CHANGE")) && !Util.isEmpty(watchCols, true) && !anyChanged(po, watchCols))
+                continue;
+
+            // condição JEXL (via SPI); vazia = sempre; não-vazia sem SPI = não dispara (fail-safe)
+            if (!Util.isEmpty(condition, true) && !evalCondition(po, condition))
+                continue;
+
+            if (effectId > 0)
+                runEffect(po, effectId, evt);
+            else if (transitionId > 0)
+                runTransition(po, transitionId);
+        }
+    }
+
+    /** Executa o efeito do gatilho. Fase A: VALIDATE (guard sobre o PO, anti-dup). */
+    private void runEffect(PO po, int effectId, String evt) {
+        String[] eff = loadEffect(effectId, po.get_TrxName()); // {type, validateRule, message}
+        if (eff == null) return;
+        String type = eff[0];
+        if ("VALIDATE".equals(type)) {
+            String block = OrchestratorEngine.evalGuardOnPO(po, eff[1], po.get_TrxName());
+            if (!Util.isEmpty(block, true)) {
+                String msg = Util.isEmpty(eff[2], true) ? block : eff[2];
+                throw new AdempiereException(msg); // em BEFORE_* aborta o insert/update
+            }
+        } else {
+            log.info("Gatilho: efeito " + type + " via trigger fica pra Fase B (CREATE_RECORD/UPDATE_RECORD). Efeito " + effectId);
+        }
+    }
+
+    /** Dispara uma transição do orquestrador (origem precisa ser R_Request). */
+    private void runTransition(PO po, int transitionId) {
+        if (po.get_Table_ID() != MRequest.Table_ID) {
+            log.warning("Gatilho->transição exige origem R_Request; ignorado p/ tabela " + po.get_Table_ID());
+            return;
+        }
+        int reqId = po.get_ID();
+        if (reqId <= 0) return; // transição precisa de request salvo (use AFTER_*)
+        String actionCode = DB.getSQLValueString(po.get_TrxName(),
+                "SELECT RKR_ActionCode FROM RKR_Request_Transition WHERE RKR_Request_Transition_ID=?", transitionId);
+        if (Util.isEmpty(actionCode, true)) return;
+        try {
+            new OrchestratorEngine(po.getCtx(), po.get_TrxName())
+                    .executeAction(reqId, actionCode, new ActionInput());
+        } catch (Exception ex) {
+            log.warning("Gatilho->transição " + actionCode + " falhou p/ req " + reqId + ": " + ex.getMessage());
+        }
+    }
+
+    // ---- helpers de leitura (SQL direto; sem classe de modelo typed nesta fase) ----
+
+    private List<Object[]> loadTriggers(int tableId, String evt, String trx) {
+        List<Object[]> out = new ArrayList<>();
+        String sql = "SELECT RKR_Request_Trigger_ID, RKR_Condition, RKR_WatchColumns, "
+                + "COALESCE(RKR_Request_Effect_ID,0), COALESCE(RKR_Request_Transition_ID,0) "
+                + "FROM RKR_Request_Trigger WHERE IsActive='Y' AND AD_Table_ID=? AND RKR_TriggerEvent=? "
+                + "ORDER BY SeqNo, RKR_Request_Trigger_ID";
+        PreparedStatement ps = null; ResultSet rs = null;
+        try {
+            ps = DB.prepareStatement(sql, trx);
+            ps.setInt(1, tableId);
+            ps.setString(2, evt);
+            rs = ps.executeQuery();
+            while (rs.next())
+                out.add(new Object[] { rs.getInt(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5) });
+        } catch (Exception ex) {
+            log.warning("loadTriggers falhou: " + ex.getMessage());
+        } finally {
+            DB.close(rs, ps);
+        }
+        return out;
+    }
+
+    /** @return {type, validateRule, message} ou null */
+    private String[] loadEffect(int effectId, String trx) {
+        PreparedStatement ps = null; ResultSet rs = null;
+        try {
+            ps = DB.prepareStatement("SELECT RKR_EffectType, RKR_ValidateRule, RKR_Message "
+                    + "FROM RKR_Request_Effect WHERE RKR_Request_Effect_ID=?", trx);
+            ps.setInt(1, effectId);
+            rs = ps.executeQuery();
+            if (rs.next())
+                return new String[] { rs.getString(1), rs.getString(2), rs.getString(3) };
+        } catch (Exception ex) {
+            log.warning("loadEffect falhou: " + ex.getMessage());
+        } finally {
+            DB.close(rs, ps);
+        }
+        return null;
+    }
+
+    private boolean anyChanged(PO po, String watchCols) {
+        for (String raw : watchCols.split(",")) {
+            String col = raw.trim();
+            if (!col.isEmpty() && po.is_ValueChanged(col))
+                return true;
+        }
+        return false;
+    }
+
+    private boolean evalCondition(PO po, String jexl) {
+        try {
+            IServiceHolder<IRequestExpressionEvaluator> ref =
+                    Service.locator().locate(IRequestExpressionEvaluator.class);
+            IRequestExpressionEvaluator ev = ref != null ? ref.getService() : null;
+            if (ev == null) {
+                log.warning("Gatilho com condição mas sem IRequestExpressionEvaluator — não dispara: " + jexl);
+                return false; // fail-safe: sem avaliador, condição não é satisfeita
+            }
+            Map<String, Object> vars = new HashMap<>();
+            vars.put("#AD_User_ID", Env.getAD_User_ID(po.getCtx()));
+            return ev.evaluateBoolean(po, jexl, vars);
+        } catch (Throwable ex) {
+            log.warning("Falha ao avaliar condição do gatilho: " + ex.getMessage());
+            return false;
+        }
+    }
+
+    private static String topicFor(String evt) {
+        if (evt == null) return null;
+        switch (evt) {
+            case "BEFORE_NEW":    return IEventTopics.PO_BEFORE_NEW;
+            case "AFTER_NEW":     return IEventTopics.PO_AFTER_NEW;
+            case "BEFORE_CHANGE": return IEventTopics.PO_BEFORE_CHANGE;
+            case "AFTER_CHANGE":  return IEventTopics.PO_AFTER_CHANGE;
+            default:              return null;
+        }
+    }
+
+    private static String eventFor(String topic) {
+        if (IEventTopics.PO_BEFORE_NEW.equals(topic))    return "BEFORE_NEW";
+        if (IEventTopics.PO_AFTER_NEW.equals(topic))     return "AFTER_NEW";
+        if (IEventTopics.PO_BEFORE_CHANGE.equals(topic)) return "BEFORE_CHANGE";
+        if (IEventTopics.PO_AFTER_CHANGE.equals(topic))  return "AFTER_CHANGE";
+        return null;
+    }
+}

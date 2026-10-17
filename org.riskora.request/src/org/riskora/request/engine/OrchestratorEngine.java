@@ -221,6 +221,28 @@ public class OrchestratorEngine {
         return n > 0 ? "Já existe uma solicitação ativa para este registro." : null;
     }
 
+    /**
+     * Avalia um guard NOMEADO contra um {@link PO} cru (contexto de gatilho — ex.:
+     * {@code BEFORE_NEW}, registro ainda não salvo). Suporta {@code NO_DUPLICATE:cols}
+     * e {@code FIELD_SET:col}. Regras JEXL ficam pro SPI em contexto de transição.
+     *
+     * @return mensagem de bloqueio se reprovar; {@code null} se OK
+     */
+    public static String evalGuardOnPO(PO src, String rule, String trxName) {
+        if (src == null || Util.isEmpty(rule, true))
+            return null;
+        String r = rule.trim();
+        if (r.length() > 13 && "NO_DUPLICATE:".equalsIgnoreCase(r.substring(0, 13)))
+            return checkNoDuplicate(src, r.substring(13), trxName);
+        if (r.length() > 10 && "FIELD_SET:".equalsIgnoreCase(r.substring(0, 10))) {
+            String col = r.substring(10).trim();
+            Object v = src.get_Value(col);
+            if (v == null || Util.isEmpty(String.valueOf(v), true))
+                return "Campo obrigatório não preenchido: " + col;
+        }
+        return null; // regra não-nomeada em contexto de PO cru: no-op seguro
+    }
+
     private IRequestGuard locateGuard() {
         try {
             IServiceHolder<IRequestGuard> ref = Service.locator().locate(IRequestGuard.class);
