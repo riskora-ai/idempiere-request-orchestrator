@@ -34,6 +34,7 @@ public class RoutingGraph {
         public int fromStatus;        // R_Status_ID origem (0 = qualquer)
         public int toStatus;          // destino (SET_STATUS scope CURRENT; 0 = não muda status)
         public int typeId;            // R_RequestType_ID (0 = qualquer)
+        public boolean active = true; // IsActive da transição (editor pode incluir inativas tracejadas)
         public String confirmPrompt;
         public String availableLogic;
         public List<Eff> effects = new ArrayList<>();

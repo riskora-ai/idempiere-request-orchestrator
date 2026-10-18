@@ -28,6 +28,15 @@ public class RoutingGraphService {
      * @param requestTypeId    tipo (0 = todas as transições; &gt;0 = desse tipo + curinga NULL)
      */
     public RoutingGraph build(Properties ctx, int statusCategoryId, int requestTypeId, String trxName) {
+        return build(ctx, statusCategoryId, requestTypeId, false, trxName);
+    }
+
+    /**
+     * @param includeInactive quando true, inclui transições inativas (editor as desenha tracejadas
+     *                        pra permitir reativar); efeitos exibidos seguem só ativos.
+     */
+    public RoutingGraph build(Properties ctx, int statusCategoryId, int requestTypeId,
+            boolean includeInactive, String trxName) {
         RoutingGraph g = new RoutingGraph();
 
         // --- Nós: R_Status da categoria ---
@@ -46,7 +55,7 @@ public class RoutingGraphService {
         }
 
         // --- Arestas: transições (tipo-específico + curinga) ---
-        String tWhere = "IsActive='Y'";
+        String tWhere = includeInactive ? "1=1" : "IsActive='Y'";
         Object[] tParams;
         if (requestTypeId > 0) {
             tWhere += " AND (R_RequestType_ID=? OR R_RequestType_ID IS NULL)";
@@ -63,6 +72,7 @@ public class RoutingGraphService {
             e.label = t.getName();
             e.fromStatus = t.getR_Status_ID();
             e.typeId = t.getR_RequestType_ID();
+            e.active = t.isActive();
             e.confirmPrompt = t.getRKR_ConfirmPrompt();
             e.availableLogic = t.getRKR_AvailableLogic();
 
