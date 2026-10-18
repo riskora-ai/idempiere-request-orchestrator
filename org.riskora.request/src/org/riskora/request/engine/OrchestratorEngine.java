@@ -103,6 +103,7 @@ public class OrchestratorEngine {
 
         // 2) Efeitos mutantes, em ordem.
         int childId = 0;
+        int createdTableId = 0, createdRecordId = 0; // Fase D: último registro criado = alvo de navegação
         for (MRequestEffect ef : effects) {
             String type = ef.getRKR_EffectType();
             if (type == null)
@@ -116,9 +117,11 @@ public class OrchestratorEngine {
                     break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_CreateChild:
                     childId = applyCreateChild(req, ef, input);
+                    if (childId > 0) { createdTableId = MRequest.Table_ID; createdRecordId = childId; }
                     break;
                 case "CREATE_RECORD":
-                    createRecord(req, ef);
+                    int rid = createRecord(req, ef);
+                    if (rid > 0) { createdTableId = ef.get_ValueAsInt("RKR_Target_Table_ID"); createdRecordId = rid; }
                     break;
                 case "UPDATE_RECORD":
                     updateRecord(req, ef);
@@ -140,7 +143,8 @@ public class OrchestratorEngine {
         appendTimeline(req, tr, input, childId);
         flushNotifications(); // dispara após o commit (ou já, se autocommit)
 
-        return ActionResult.ok("Acao '" + tr.getName() + "' executada.", childId);
+        return ActionResult.ok("Acao '" + tr.getName() + "' executada.", childId)
+                .withCreated(createdTableId, createdRecordId);
     }
 
     /** Guard (VALIDATE): avalia a regra ANTES dos efeitos mutantes; se reprovar, lança
@@ -167,19 +171,43 @@ public class OrchestratorEngine {
         } else if (r.length() > 13 && "NO_DUPLICATE:".equalsIgnoreCase(r.substring(0, 13))) {
             block = checkNoDuplicate(req, r.substring(13), trxName);
         } else {
-            // regra não-nomeada → SPI (ex.: JEXL via FormulaParser), se houver
+            // regra não-nomeada → EXPRESSÃO JEXL que DEVE valer p/ permitir a ação.
+            // 1) SPI dedicado IRequestGuard (se registrado → devolve mensagem de bloqueio própria);
+            // 2) senão IRequestExpressionEvaluator (JEXL via FormulaParser, JÁ registrado):
+            //    TRUE = passa · FALSE = bloqueia · null (erro de avaliação) = fail-safe, não bloqueia;
+            // 3) sem nenhum dos dois → ignora com warning (fail-safe; nunca trava a ação).
             IRequestGuard guard = locateGuard();
-            if (guard == null) {
-                log.warning("VALIDATE: regra não reconhecida e sem SPI, ignorada: " + r);
-                return;
+            if (guard != null) {
+                block = guard.evaluate(req.get_ID(), r, ctx, trxName);
+                if (Util.isEmpty(block, true))
+                    return;
+            } else {
+                IRequestExpressionEvaluator ev = locateExpressionEvaluator();
+                if (ev == null) {
+                    log.warning("VALIDATE: regra não reconhecida e sem SPI (IRequestGuard/IRequestExpressionEvaluator), ignorada: " + r);
+                    return;
+                }
+                Object res = ev.evaluate(req, r, new HashMap<>());
+                if (res == null) { // erro/ausência de avaliação → fail-safe: não bloqueia
+                    log.warning("VALIDATE: expressão não avaliável (ignorada, não bloqueia): " + r);
+                    return;
+                }
+                boolean ok = (res instanceof Boolean) ? ((Boolean) res).booleanValue()
+                        : "true".equalsIgnoreCase(String.valueOf(res).trim())
+                        || "Y".equalsIgnoreCase(String.valueOf(res).trim());
+                if (ok)
+                    return; // condição satisfeita → ação permitida
+                block = "Condição de validação não satisfeita: " + r;
             }
-            block = guard.evaluate(req.get_ID(), r, ctx, trxName);
-            if (Util.isEmpty(block, true))
-                return;
         }
 
         if (block != null) {
-            String msg = Util.isEmpty(ef.getRKR_Message(), true) ? block : ef.getRKR_Message();
+            // mensagem de bloqueio: prefere a dedicada RKR_ValidateMessage (o editor grava ali —
+            // "Mensagem de bloqueio"), cai pra RKR_Message (compat) e por fim o texto padrão.
+            String vmsg = ef.get_ValueAsString("RKR_ValidateMessage");
+            String msg = !Util.isEmpty(vmsg, true) ? vmsg
+                    : !Util.isEmpty(ef.getRKR_Message(), true) ? ef.getRKR_Message()
+                    : block;
             throw new AdempiereException(msg);
         }
     }
