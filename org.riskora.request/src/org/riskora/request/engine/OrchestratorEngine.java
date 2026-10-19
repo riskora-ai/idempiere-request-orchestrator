@@ -488,16 +488,29 @@ public class OrchestratorEngine {
         String where = resolveLocatorTokens(locator, source, params);
         List<PO> targets = new Query(ctx, table.getTableName(), where, trxName)
                 .setParameters(params.toArray()).list();
+        String note = ef.get_ValueAsString("RKR_Message"); // nota opcional na timeline do alvo
         int count = 0;
         for (PO target : targets) {
             applyFieldMap(target, source, ef.get_ID());
             applyLinkBack(target, source, ef);
             target.saveEx();
+            appendUpdateNote(target, note);
             count++;
         }
         log.info("UPDATE_RECORD atualizou " + count + " registro(s) de " + table.getTableName()
                 + " (efeito " + ef.get_ID() + ")");
         return count;
+    }
+
+    /** Se o alvo for uma solicitacao (MRequest) e houver RKR_Message, registra uma iteracao
+     *  (R_RequestUpdate) com o texto — entra no feed de atualizacoes SEM tocar no corpo
+     *  (Summary). Generico: qualquer UPDATE_RECORD sobre R_Request pode logar nota. */
+    private void appendUpdateNote(PO target, String note) {
+        if (Util.isEmpty(note, true) || !(target instanceof MRequest))
+            return;
+        MRequestUpdate upd = new MRequestUpdate((MRequest) target);
+        upd.setResult(note);
+        upd.saveEx();
     }
 
     /** Substitui tokens {@code @coluna@} do locator por {@code ?} + params lidos da origem. */
