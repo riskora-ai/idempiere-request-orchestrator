@@ -5,6 +5,7 @@ import java.util.Properties;
 
 import org.adempiere.base.IServiceHolder;
 import org.adempiere.base.Service;
+import org.compiere.model.MRequest;
 import org.compiere.util.CLogger;
 import org.compiere.util.DB;
 import org.compiere.util.Util;
@@ -30,6 +31,58 @@ public final class RequestAssignmentResolver {
     public static final String MODE_AI = "A";
 
     private RequestAssignmentResolver() {}
+
+    /**
+     * Auto-atribuição na criação por TIPO: lê {@code RKR_AutoAssignMode}/{@code AD_Role_ID}
+     * (pool)/{@code RKR_AssignCriteria} do {@code R_RequestType} e grava
+     * {@code SalesRep_ID}/{@code AD_Role_ID} no request (sem salvar — uso em {@code @BeforeNew}).
+     *
+     * <p>Centraliza o que o {@code RequestAutoAssignDelegate} fazia inline, pra ser
+     * reusável pela CLASSIFICAÇÃO por IA (que, ao trocar o tipo, precisa re-atribuir pelo
+     * tipo novo). Resolve a ordem indefinida dos dois handlers {@code @BeforeNew}:
+     * <ul>
+     *   <li>delegate chama com {@code force=false} (pula se já há responsável);</li>
+     *   <li>a classificação chama com {@code force=true} depois de setar o tipo
+     *       (re-atribui pelo tipo classificado, vencendo quem rodou antes).</li>
+     * </ul>
+     * Subdemandas ({@code R_RequestRelated_ID>0}) são puladas. Tipo sem modo = no-op.
+     *
+     * @return {@code true} se atribuiu
+     */
+    public static boolean applyAutoAssign(MRequest r, boolean force) {
+        if (r == null || r.getR_RequestRelated_ID() > 0) return false;
+        if (!force && r.getSalesRep_ID() > 0) return false; // já atribuído e não é pra forçar
+        int typeId = r.getR_RequestType_ID();
+        if (typeId <= 0) return false;
+        String trx = r.get_TrxName();
+        String mode = DB.getSQLValueString(trx,
+                "SELECT RKR_AutoAssignMode FROM R_RequestType WHERE R_RequestType_ID=?", typeId);
+        if (Util.isEmpty(mode, true)) return false; // auto-atribuição desligada no tipo
+        int poolRole = DB.getSQLValueEx(trx,
+                "SELECT COALESCE(AD_Role_ID,0) FROM R_RequestType WHERE R_RequestType_ID=?", typeId);
+        if (poolRole <= 0) {
+            log.warning("Auto-atribuição ligada no tipo " + typeId + " mas sem papel-pool (AD_Role_ID)");
+            return false;
+        }
+        String criteria = DB.getSQLValueString(trx,
+                "SELECT RKR_AssignCriteria FROM R_RequestType WHERE R_RequestType_ID=?", typeId);
+        int assignee = resolve(poolRole, mode.trim(), criteria, reqContext(r), r.getCtx(), trx);
+        if (assignee > 0) {
+            r.setSalesRep_ID(assignee);
+            r.setAD_Role_ID(poolRole);
+            log.info("Auto-atribuição (tipo " + typeId + (force ? ", pós-classificação" : "") + "): usuário " + assignee);
+            return true;
+        }
+        return false;
+    }
+
+    /** Resumo da solicitação pro contexto da IA de atribuição. */
+    private static String reqContext(MRequest r) {
+        String t = r.get_ValueAsString("Title");
+        return "Tipo " + r.getR_RequestType_ID()
+                + (Util.isEmpty(t, true) ? "" : " | " + t)
+                + (Util.isEmpty(r.getSummary(), true) ? "" : " | " + r.getSummary());
+    }
 
     /**
      * @return AD_User_ID escolhido no pool, ou 0 se o pool estiver vazio.

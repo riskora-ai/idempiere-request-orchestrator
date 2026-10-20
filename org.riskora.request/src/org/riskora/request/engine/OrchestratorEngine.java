@@ -613,6 +613,10 @@ public class OrchestratorEngine {
         } catch (Exception ex) {
             log.warning("CLASSIFY_AI: derivação de grupo falhou (segue só com o tipo): " + ex.getMessage());
         }
+        // re-atribui a pessoa pelo tipo classificado (force) — vence o RequestAutoAssignDelegate
+        // independente da ordem dos dois handlers @BeforeNew
+        if (po instanceof MRequest)
+            RequestAssignmentResolver.applyAutoAssign((MRequest) po, true);
         log.info("CLASSIFY_AI: tipo " + currentType + " → " + chosen);
         return chosen;
     }
