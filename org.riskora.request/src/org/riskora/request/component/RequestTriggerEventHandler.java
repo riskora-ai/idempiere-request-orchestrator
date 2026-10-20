@@ -140,6 +140,9 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
         } else if ("UPDATE_FIELD".equals(type)) {
             // roteamento/triagem: aplica o efeito ao PRÓPRIO registro (ex.: seta tipo/grupo no BEFORE_NEW)
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).applyFieldMapsToCurrent(po, effectId);
+        } else if ("CLASSIFY_AI".equals(type)) {
+            // classificação por IA: escolhe o tipo pelo conteúdo (lê as descrições dos tipos)
+            new OrchestratorEngine(po.getCtx(), po.get_TrxName()).classifyRequestType(po, effectId);
         } else {
             log.info("Gatilho: efeito " + type + " via trigger ainda não suportado. Efeito " + effectId);
         }

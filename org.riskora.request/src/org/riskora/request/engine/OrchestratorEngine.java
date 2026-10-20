@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Properties;
 import java.util.regex.Matcher;
@@ -17,6 +18,7 @@ import org.adempiere.exceptions.AdempiereException;
 import org.compiere.model.MClient;
 import org.compiere.model.MRequest;
 import org.compiere.model.MRequestUpdate;
+import org.compiere.model.MSysConfig;
 import org.compiere.model.MTable;
 import org.compiere.model.MUser;
 import org.compiere.model.PO;
@@ -33,6 +35,8 @@ import org.riskora.request.model.MRequestTransition;
 import org.riskora.request.model.X_RKR_Request_Effect;
 import org.riskora.request.service.OrchestratorService;
 import org.riskora.request.service.RequestAssignmentResolver;
+import org.riskora.request.service.RequestTaxonomyResolver;
+import org.riskora.request.spi.IRequestAIChooser;
 import org.riskora.request.spi.IRequestExpressionEvaluator;
 import org.riskora.request.spi.IRequestGuard;
 import org.riskora.request.spi.IRequestNotifier;
@@ -125,6 +129,9 @@ public class OrchestratorEngine {
                     break;
                 case "UPDATE_RECORD":
                     updateRecord(req, ef);
+                    break;
+                case "CLASSIFY_AI":
+                    classifyRequestType(req, ef.get_ID());
                     break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_UpdateField:
                     applyUpdateField(req, ef);
@@ -539,6 +546,103 @@ public class OrchestratorEngine {
         if (!Util.isEmpty(col, true) && po.get_ColumnIndex(col) >= 0)
             po.set_ValueOfColumn(col, coerce(po, col, ef.getRKR_NewValue()));
         return 1;
+    }
+
+    // ---------------------------------------------------------------------
+    // CLASSIFY_AI (P3) — a IA escolhe o TIPO da solicitação pelo conteúdo
+    // ---------------------------------------------------------------------
+
+    /**
+     * Classifica a solicitação: pede ao chooser de IA ({@link IRequestAIChooser}, feature
+     * {@code CLASSIFY}) que escolha o TIPO cujo escopo melhor casa com o conteúdo, dentre os
+     * tipos ATIVOS (candidatos = {@code id → "Nome — Descrição"} — config <b>type-centric</b>:
+     * o conhecimento de classificação mora na Descrição de cada tipo, não num prompt do gatilho).
+     * Seta {@code R_RequestType_ID} no próprio registro e deriva o {@code R_Group_ID} da cascata
+     * da taxonomia (se o tipo tem exatamente 1 grupo).
+     *
+     * <p>Em {@code BEFORE_NEW} os valores entram com o insert (não salva). Sem IA registrada /
+     * sem convicção / erro → <b>no-op</b> (o tipo default permanece). O gatilho já gateia
+     * "respeita manual" (só roda quando o tipo veio no default). {@code effectId} dá um override
+     * opcional de orientação via {@code RKR_Message} do efeito (vazio = instrução padrão).
+     *
+     * @return R_RequestType_ID escolhido, ou 0 se não classificou
+     */
+    public int classifyRequestType(PO po, int effectId) {
+        if (po == null || po.get_Table_ID() != MRequest.Table_ID) return 0;
+        IRequestAIChooser chooser = locateChooser();
+        if (chooser == null) return 0; // IA não registrada → mantém o default
+
+        int currentType = po.get_ValueAsInt("R_RequestType_ID");
+        LinkedHashMap<Integer, String> options = new LinkedHashMap<>();
+        PreparedStatement ps = null;
+        ResultSet rs = null;
+        try {
+            ps = DB.prepareStatement("SELECT R_RequestType_ID, Name, COALESCE(Description,'') "
+                    + "FROM R_RequestType WHERE IsActive='Y' AND AD_Client_ID IN (0,?) ORDER BY Name", trxName);
+            ps.setInt(1, po.getAD_Client_ID());
+            rs = ps.executeQuery();
+            while (rs.next()) {
+                int id = rs.getInt(1);
+                String label = rs.getString(2);
+                String desc = rs.getString(3);
+                if (!Util.isEmpty(desc, true)) label = label + " — " + desc;
+                options.put(id, label);
+            }
+        } catch (Exception ex) {
+            log.warning("CLASSIFY_AI: falha ao listar tipos (no-op): " + ex.getMessage());
+            return 0;
+        } finally {
+            DB.close(rs, ps);
+        }
+        if (options.size() < 2) return 0; // nada a escolher
+
+        String guidance = new MRequestEffect(ctx, effectId, trxName).getRKR_Message(); // override opcional
+        if (Util.isEmpty(guidance, true))
+            guidance = classifyGuidance();
+        String content = buildRequestContent(po);
+
+        int chosen = chooser.choose(options, guidance, content, "CLASSIFY", ctx);
+        if (chosen <= 0 || !options.containsKey(chosen)) return 0; // sem convicção → mantém default
+
+        po.set_ValueOfColumn("R_RequestType_ID", chosen);
+        // grupo pela cascata da taxonomia (só se o tipo tiver exatamente 1 grupo)
+        try {
+            List<Integer> groups = RequestTaxonomyResolver.get().groupsForType(ctx, chosen, 0, trxName);
+            if (groups != null && groups.size() == 1 && po.get_ColumnIndex("R_Group_ID") >= 0)
+                po.set_ValueOfColumn("R_Group_ID", groups.get(0));
+        } catch (Exception ex) {
+            log.warning("CLASSIFY_AI: derivação de grupo falhou (segue só com o tipo): " + ex.getMessage());
+        }
+        log.info("CLASSIFY_AI: tipo " + currentType + " → " + chosen);
+        return chosen;
+    }
+
+    /** Orientação padrão da classificação (override por SysConfig RKR_CLASSIFY_AI_GUIDANCE). */
+    private String classifyGuidance() {
+        String g = MSysConfig.getValue("RKR_CLASSIFY_AI_GUIDANCE", "", Env.getAD_Client_ID(ctx));
+        return Util.isEmpty(g, true)
+                ? "Classifique a solicitação escolhendo o TIPO cujo escopo (descrição) melhor casa com o conteúdo."
+                : g;
+    }
+
+    /** Conteúdo da solicitação pro classificador: título + resumo. */
+    private String buildRequestContent(PO po) {
+        String title = po.get_ValueAsString("Title");
+        String summary = po.get_ValueAsString("Summary");
+        StringBuilder sb = new StringBuilder();
+        if (!Util.isEmpty(title, true)) sb.append(title.trim()).append("\n");
+        if (!Util.isEmpty(summary, true)) sb.append(summary.trim());
+        return sb.toString().trim();
+    }
+
+    private IRequestAIChooser locateChooser() {
+        try {
+            IServiceHolder<IRequestAIChooser> ref = Service.locator().locate(IRequestAIChooser.class);
+            return ref != null ? ref.getService() : null;
+        } catch (Throwable ex) {
+            log.warning("Falha ao localizar IRequestAIChooser: " + ex.getMessage());
+            return null;
+        }
     }
 
     /** Substitui tokens {@code @coluna@} do locator por {@code ?} + params lidos da origem. */

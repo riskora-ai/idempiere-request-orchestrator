@@ -1,14 +1,14 @@
 package org.riskora.request.service;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Properties;
 
 import org.adempiere.base.IServiceHolder;
 import org.adempiere.base.Service;
 import org.compiere.util.CLogger;
 import org.compiere.util.DB;
-import org.riskora.request.spi.IRequestAssignmentAI;
+import org.compiere.util.Util;
+import org.riskora.request.spi.IRequestAIChooser;
 
 /**
  * Resolve o responsável de uma solicitação a partir de um papel-pool + modo —
@@ -16,10 +16,11 @@ import org.riskora.request.spi.IRequestAssignmentAI;
  * (efeito REASSIGN com RoutingMode ROUND_ROBIN/AI).
  *
  * <p><b>Regras + IA.</b> O pool (membros do papel) é o guardrail das regras. No
- * modo IA, consulta a SPI {@link IRequestAssignmentAI} (se registrada) que escolhe
- * DENTRO do pool e só crava com confiança alta; qualquer outro caso (modo R, IA
- * sem convicção, IA ausente, erro) cai no <b>round-robin por carga</b> — o membro
- * do pool com menos solicitações abertas. Neutro: round-robin não depende de IA.
+ * modo IA, consulta o chooser genérico {@link IRequestAIChooser} (se registrado) que
+ * escolhe DENTRO do pool e só crava com confiança alta; qualquer outro caso (modo R,
+ * IA sem convicção, IA ausente, erro) cai no <b>round-robin por carga</b> — o membro
+ * do pool com menos solicitações abertas. A lógica por carga (rótulo dos candidatos +
+ * fallback {@link #leastLoaded}) é específica de PESSOA e mora aqui, não no chooser.
  */
 public final class RequestAssignmentResolver {
 
@@ -45,7 +46,7 @@ public final class RequestAssignmentResolver {
             return 0;
         }
         if (MODE_AI.equals(mode)) {
-            int pick = aiPick(pool, criteria, requestContext, ctx);
+            int pick = aiPick(pool, criteria, requestContext, ctx, trxName);
             if (pick > 0 && contains(pool, pick)) {
                 log.info("Auto-atribuição IA: usuário " + pick + " (pool papel " + poolRoleId + ")");
                 return pick;
@@ -60,26 +61,43 @@ public final class RequestAssignmentResolver {
         int best = 0;
         long bestCount = Long.MAX_VALUE;
         for (int uid : pool) {
-            int c = DB.getSQLValueEx(trxName,
-                    "SELECT COUNT(*) FROM R_Request r JOIN R_Status s ON s.R_Status_ID=r.R_Status_ID"
-                    + " WHERE r.SalesRep_ID=? AND s.IsClosed='N'", uid);
-            if (c < 0) c = 0;
+            int c = openLoad(uid, trxName);
             if (c < bestCount) { bestCount = c; best = uid; }
         }
         return best;
     }
 
-    /** Consulta a SPI de IA (opcional). Retorna 0 se ausente/sem convicção/erro → fallback. */
-    private static int aiPick(int[] pool, String criteria, String requestContext, Properties ctx) {
+    /** Nº de solicitações abertas do responsável (0 se indefinido). */
+    private static int openLoad(int uid, String trxName) {
+        int c = DB.getSQLValueEx(trxName,
+                "SELECT COUNT(*) FROM R_Request r JOIN R_Status s ON s.R_Status_ID=r.R_Status_ID"
+                + " WHERE r.SalesRep_ID=? AND s.IsClosed='N'", uid);
+        return c < 0 ? 0 : c;
+    }
+
+    /**
+     * Consulta o chooser de IA (opcional) p/ escolher a PESSOA. Monta os candidatos
+     * rotulados com a carga (buildRoster vive aqui, não no chooser) e a orientação
+     * (critério do tipo + equilíbrio de carga). Retorna 0 se ausente/sem convicção/erro
+     * → fallback round-robin.
+     */
+    private static int aiPick(int[] pool, String criteria, String requestContext, Properties ctx, String trxName) {
         try {
-            IServiceHolder<IRequestAssignmentAI> ref = Service.locator().locate(IRequestAssignmentAI.class);
-            IRequestAssignmentAI ai = ref != null ? ref.getService() : null;
+            IServiceHolder<IRequestAIChooser> ref = Service.locator().locate(IRequestAIChooser.class);
+            IRequestAIChooser ai = ref != null ? ref.getService() : null;
             if (ai == null) return 0; // sem impl registrada → round-robin
-            List<Integer> candidates = new ArrayList<>(pool.length);
-            for (int u : pool) candidates.add(u);
-            return ai.pickAssignee(candidates, criteria, requestContext, ctx);
+            LinkedHashMap<Integer, String> options = new LinkedHashMap<>();
+            for (int uid : pool) {
+                String name = DB.getSQLValueString(trxName, "SELECT Name FROM AD_User WHERE AD_User_ID=?", uid);
+                options.put(uid, (name == null ? "?" : name) + " · " + openLoad(uid, trxName) + " abertas");
+            }
+            StringBuilder guidance = new StringBuilder("Escolha o responsável. Equilibre a carga: prefira "
+                    + "quem tem menos solicitações abertas, sem ignorar a adequação ao assunto.");
+            if (!Util.isEmpty(criteria, true))
+                guidance.append("\n\nCritério do time para este tipo:\n").append(criteria.trim());
+            return ai.choose(options, guidance.toString(), requestContext, "ROUTING", ctx);
         } catch (Exception ex) {
-            log.warning("IA de roteamento indisponível (fallback round-robin): " + ex.getMessage());
+            log.warning("IA de atribuição indisponível (fallback round-robin): " + ex.getMessage());
             return 0;
         }
     }
