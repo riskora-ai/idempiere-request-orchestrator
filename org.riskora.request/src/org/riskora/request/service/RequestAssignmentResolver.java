@@ -71,6 +71,8 @@ public final class RequestAssignmentResolver {
             r.setSalesRep_ID(assignee);
             r.setAD_Role_ID(poolRole);
             log.info("Auto-atribuição (tipo " + typeId + (force ? ", pós-classificação" : "") + "): usuário " + assignee);
+            String nm = DB.getSQLValueString(trx, "SELECT Name FROM AD_User WHERE AD_User_ID=?", assignee);
+            RoutingTrail.append(r, "Responsável: " + (Util.isEmpty(nm, true) ? "#" + assignee : nm) + " (auto)");
             return true;
         }
         return false;
@@ -148,7 +150,8 @@ public final class RequestAssignmentResolver {
                     + "quem tem menos solicitações abertas, sem ignorar a adequação ao assunto.");
             if (!Util.isEmpty(criteria, true))
                 guidance.append("\n\nCritério do time para este tipo:\n").append(criteria.trim());
-            return ai.choose(options, guidance.toString(), requestContext, "ROUTING", ctx);
+            IRequestAIChooser.Result res = ai.choose(options, guidance.toString(), requestContext, "ROUTING", ctx);
+            return res == null ? 0 : res.id;
         } catch (Exception ex) {
             log.warning("IA de atribuição indisponível (fallback round-robin): " + ex.getMessage());
             return 0;

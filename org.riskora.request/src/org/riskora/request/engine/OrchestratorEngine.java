@@ -36,6 +36,7 @@ import org.riskora.request.model.X_RKR_Request_Effect;
 import org.riskora.request.service.OrchestratorService;
 import org.riskora.request.service.RequestAssignmentResolver;
 import org.riskora.request.service.RequestTaxonomyResolver;
+import org.riskora.request.service.RoutingTrail;
 import org.riskora.request.spi.IRequestAIChooser;
 import org.riskora.request.spi.IRequestExpressionEvaluator;
 import org.riskora.request.spi.IRequestGuard;
@@ -541,14 +542,24 @@ public class OrchestratorEngine {
         if (po == null || effectId <= 0)
             return 0;
         MRequestEffect ef = new MRequestEffect(ctx, effectId, trxName);
+        int typeBefore = (po instanceof MRequest) ? po.get_ValueAsInt("R_RequestType_ID") : 0;
         applyFieldMap(po, po, effectId); // mapa multi-coluna resolvido contra o próprio registro
         String col = ef.getRKR_ColumnName(); // forma de coluna única (opcional)
         if (!Util.isEmpty(col, true) && po.get_ColumnIndex(col) >= 0)
             po.set_ValueOfColumn(col, coerce(po, col, ef.getRKR_NewValue()));
-        // roteamento por keyword também seta o tipo → encadeia a atribuição (mesmo motivo do
-        // CLASSIFY_AI: vence a ordem do RequestAutoAssignDelegate). No-op se o tipo não tem autoassign.
-        if (po instanceof MRequest)
+        if (po instanceof MRequest) {
+            // trilha: só quando a regra (keyword) de fato trocou o TIPO — não para outros field maps
+            int typeAfter = po.get_ValueAsInt("R_RequestType_ID");
+            if (typeAfter > 0 && typeAfter != typeBefore) {
+                String nm = DB.getSQLValueString(trxName,
+                        "SELECT Name FROM R_RequestType WHERE R_RequestType_ID=?", typeAfter);
+                RoutingTrail.append((MRequest) po, "Tipo: "
+                        + (Util.isEmpty(nm, true) ? "#" + typeAfter : nm) + " (regra)");
+            }
+            // roteamento por keyword também seta o tipo → encadeia a atribuição (mesmo motivo do
+            // CLASSIFY_AI: vence a ordem do RequestAutoAssignDelegate). No-op se o tipo não tem autoassign.
             RequestAssignmentResolver.applyAutoAssign((MRequest) po, true);
+        }
         return 1;
     }
 
@@ -605,15 +616,27 @@ public class OrchestratorEngine {
             guidance = classifyGuidance();
         String content = buildRequestContent(po);
 
-        int chosen = chooser.choose(options, guidance, content, "CLASSIFY", ctx);
+        IRequestAIChooser.Result res = chooser.choose(options, guidance, content, "CLASSIFY", ctx);
+        int chosen = res == null ? 0 : res.id;
         if (chosen <= 0 || !options.containsKey(chosen)) return 0; // sem convicção → mantém default
 
         po.set_ValueOfColumn("R_RequestType_ID", chosen);
+        // trilha: a IA escolheu o tipo (confiança + motivo) — aparece na timeline interna
+        String typeName = DB.getSQLValueString(trxName,
+                "SELECT Name FROM R_RequestType WHERE R_RequestType_ID=?", chosen);
+        String conf = (res != null && res.confidence > 0) ? " · " + Math.round(res.confidence * 100) + "%" : "";
+        RoutingTrail.append((MRequest) po, "Tipo: " + (Util.isEmpty(typeName, true) ? "#" + chosen : typeName)
+                + " (IA" + conf + ")"
+                + (res == null || Util.isEmpty(res.reason, true) ? "" : " — " + res.reason.trim()));
         // grupo pela cascata da taxonomia (só se o tipo tiver exatamente 1 grupo)
         try {
             List<Integer> groups = RequestTaxonomyResolver.get().groupsForType(ctx, chosen, 0, trxName);
-            if (groups != null && groups.size() == 1 && po.get_ColumnIndex("R_Group_ID") >= 0)
+            if (groups != null && groups.size() == 1 && po.get_ColumnIndex("R_Group_ID") >= 0) {
                 po.set_ValueOfColumn("R_Group_ID", groups.get(0));
+                String gName = DB.getSQLValueString(trxName,
+                        "SELECT Name FROM R_Group WHERE R_Group_ID=?", groups.get(0));
+                if (!Util.isEmpty(gName, true)) RoutingTrail.append((MRequest) po, "Grupo: " + gName);
+            }
         } catch (Exception ex) {
             log.warning("CLASSIFY_AI: derivação de grupo falhou (segue só com o tipo): " + ex.getMessage());
         }
