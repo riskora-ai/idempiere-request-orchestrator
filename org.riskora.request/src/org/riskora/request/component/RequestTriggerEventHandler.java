@@ -85,12 +85,23 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
         List<Object[]> triggers = loadTriggers(po.get_Table_ID(), evt, po.get_TrxName());
         if (triggers.isEmpty()) return;
 
+        // Cadeia de regras (estilo firewall/activation-group): quando uma regra que "encerra o
+        // grupo" casa, as seguintes do MESMO grupo são puladas. Regras sem grupo sempre rodam.
+        Set<String> stoppedGroups = new HashSet<>();
+
         for (Object[] t : triggers) {
-            // t = {triggerId, condition, watchCols, effectId, transitionId}
+            // t = {triggerId, condition, watchCols, effectId, transitionId, matchGroup, stopsGroup}
             String condition = (String) t[1];
             String watchCols = (String) t[2];
             int effectId = (Integer) t[3];
             int transitionId = (Integer) t[4];
+            String matchGroup = (String) t[5];
+            boolean stopsGroup = "Y".equals(t[6]);
+            boolean grouped = !Util.isEmpty(matchGroup, true);
+
+            // grupo já encerrado por uma regra anterior → pula o resto da cadeia
+            if (grouped && stoppedGroups.contains(matchGroup))
+                continue;
 
             // *_CHANGE: só dispara se uma das colunas observadas mudou
             if ((evt.endsWith("CHANGE")) && !Util.isEmpty(watchCols, true) && !anyChanged(po, watchCols))
@@ -104,6 +115,10 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
                 runEffect(po, effectId, evt);
             else if (transitionId > 0)
                 runTransition(po, transitionId);
+
+            // regra que "encerra o grupo" casou → bloqueia as seguintes do MESMO grupo
+            if (grouped && stopsGroup)
+                stoppedGroups.add(matchGroup);
         }
     }
 
@@ -122,6 +137,9 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).createRecord(po, effectId);
         } else if ("UPDATE_RECORD".equals(type)) {
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).updateRecord(po, effectId);
+        } else if ("UPDATE_FIELD".equals(type)) {
+            // roteamento/triagem: aplica o efeito ao PRÓPRIO registro (ex.: seta tipo/grupo no BEFORE_NEW)
+            new OrchestratorEngine(po.getCtx(), po.get_TrxName()).applyFieldMapsToCurrent(po, effectId);
         } else {
             log.info("Gatilho: efeito " + type + " via trigger ainda não suportado. Efeito " + effectId);
         }
@@ -151,7 +169,8 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
     private List<Object[]> loadTriggers(int tableId, String evt, String trx) {
         List<Object[]> out = new ArrayList<>();
         String sql = "SELECT RKR_Request_Trigger_ID, RKR_Condition, RKR_WatchColumns, "
-                + "COALESCE(RKR_Request_Effect_ID,0), COALESCE(RKR_Request_Transition_ID,0) "
+                + "COALESCE(RKR_Request_Effect_ID,0), COALESCE(RKR_Request_Transition_ID,0), "
+                + "COALESCE(RKR_MatchGroup,''), COALESCE(RKR_StopsGroup,'N') "
                 + "FROM RKR_Request_Trigger WHERE IsActive='Y' AND AD_Table_ID=? AND RKR_TriggerEvent=? "
                 + "ORDER BY SeqNo, RKR_Request_Trigger_ID";
         PreparedStatement ps = null; ResultSet rs = null;
@@ -161,7 +180,8 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             ps.setString(2, evt);
             rs = ps.executeQuery();
             while (rs.next())
-                out.add(new Object[] { rs.getInt(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5) });
+                out.add(new Object[] { rs.getInt(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
+                        rs.getString(6), rs.getString(7) });
         } catch (Exception ex) {
             log.warning("loadTriggers falhou: " + ex.getMessage());
         } finally {

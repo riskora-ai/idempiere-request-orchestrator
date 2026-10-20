@@ -513,6 +513,34 @@ public class OrchestratorEngine {
         upd.saveEx();
     }
 
+    // ---------------------------------------------------------------------
+    // Roteamento (trigger self-apply) — classifica o PRÓPRIO registro de origem
+    // ---------------------------------------------------------------------
+
+    /**
+     * Aplica um efeito de classificação ao PRÓPRIO registro que disparou o gatilho
+     * (ex.: roteamento no {@code BEFORE_NEW} de R_Request setando {@code R_RequestType_ID}/
+     * {@code R_Group_ID}/{@code AD_Role_ID}). Reusa o resolvedor de {@code RKR_Effect_FieldMap}
+     * (CONSTANT / SOURCE_COLUMN / EXPRESSION) com {@code target==source}, e também a forma de
+     * coluna única ({@code RKR_ColumnName}/{@code RKR_NewValue}).
+     *
+     * <p><b>Não salva</b>: em contexto {@code BEFORE_*} os valores entram com o próprio
+     * insert/update (um {@code saveEx} aqui recursaria). Colunas inexistentes no alvo são
+     * ignoradas ({@link #applyFieldMap} já faz o guard).
+     *
+     * @return 1 se aplicou, 0 se não havia o que fazer
+     */
+    public int applyFieldMapsToCurrent(PO po, int effectId) {
+        if (po == null || effectId <= 0)
+            return 0;
+        MRequestEffect ef = new MRequestEffect(ctx, effectId, trxName);
+        applyFieldMap(po, po, effectId); // mapa multi-coluna resolvido contra o próprio registro
+        String col = ef.getRKR_ColumnName(); // forma de coluna única (opcional)
+        if (!Util.isEmpty(col, true) && po.get_ColumnIndex(col) >= 0)
+            po.set_ValueOfColumn(col, coerce(po, col, ef.getRKR_NewValue()));
+        return 1;
+    }
+
     /** Substitui tokens {@code @coluna@} do locator por {@code ?} + params lidos da origem. */
     private String resolveLocatorTokens(String locator, PO source, List<Object> params) {
         Matcher m = Pattern.compile("@(\\w+)@").matcher(locator);
