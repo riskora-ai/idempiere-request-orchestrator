@@ -545,6 +545,10 @@ public class OrchestratorEngine {
         String col = ef.getRKR_ColumnName(); // forma de coluna única (opcional)
         if (!Util.isEmpty(col, true) && po.get_ColumnIndex(col) >= 0)
             po.set_ValueOfColumn(col, coerce(po, col, ef.getRKR_NewValue()));
+        // roteamento por keyword também seta o tipo → encadeia a atribuição (mesmo motivo do
+        // CLASSIFY_AI: vence a ordem do RequestAutoAssignDelegate). No-op se o tipo não tem autoassign.
+        if (po instanceof MRequest)
+            RequestAssignmentResolver.applyAutoAssign((MRequest) po, true);
         return 1;
     }
 
