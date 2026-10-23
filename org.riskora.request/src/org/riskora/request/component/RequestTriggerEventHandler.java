@@ -43,44 +43,67 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
 
     private static final CLogger log = CLogger.getCLogger(RequestTriggerEventHandler.class);
 
+    /**
+     * AD_Table_ID observados por algum gatilho ATIVO. Cache lazy (carregado no 1º
+     * evento, já com o banco pronto — NÃO no boot). Mudança em QUAIS tabelas
+     * observar só reflete em restart (mesma semântica de sempre); a condição/efeito
+     * de cada gatilho segue lida FRESCA por evento em {@link #loadTriggers}.
+     */
+    private volatile Set<Integer> watchedTableIds = null;
+
     @Override
     protected void initialize() {
-        // Registra os eventos de modelo das tabelas observadas por gatilhos ATIVOS.
-        // Mudança em quais tabelas/eventos observar só reflete em restart (aceitável);
-        // condição/efeito de cada gatilho são lidos FRESCOS por evento.
-        Map<String, Set<String>> byTopic = new HashMap<>(); // topic -> tableNames
-        String sql = "SELECT DISTINCT t.TableName, trg.RKR_TriggerEvent "
-                + "FROM RKR_Request_Trigger trg JOIN AD_Table t ON t.AD_Table_ID=trg.AD_Table_ID "
-                + "WHERE trg.IsActive='Y'";
+        // IMPORTANTE: NÃO consultar o banco aqui. Este componente DS (immediate=true)
+        // ativa no cold-start ANTES de a conexão de banco do iDempiere existir
+        // (DB.getDatabase()==null) — uma query falharia e o handler ficaria SEM
+        // registrar tabela nenhuma (bug de prod out/2026: criar lead não gerava
+        // a solicitação porque o evento AD_User/AFTER_NEW nunca era registrado).
+        // Registramos os 4 tópicos de PO GLOBALMENTE (sem DB) e filtramos por tabela
+        // em doHandleEvent (cache lazy), lendo os gatilhos frescos por evento.
+        registerEvent(IEventTopics.PO_BEFORE_NEW);
+        registerEvent(IEventTopics.PO_AFTER_NEW);
+        registerEvent(IEventTopics.PO_BEFORE_CHANGE);
+        registerEvent(IEventTopics.PO_AFTER_CHANGE);
+    }
+
+    /** Tabelas observadas por gatilho ativo; null enquanto o banco não estiver pronto (tenta de novo). */
+    private Set<Integer> getWatchedTableIds() {
+        Set<Integer> local = watchedTableIds;
+        if (local != null) return local;
+        if (DB.getDatabase() == null) return null; // banco ainda não pronto — não cacheia falha
+        Set<Integer> loaded = new HashSet<>();
+        String sql = "SELECT DISTINCT AD_Table_ID FROM RKR_Request_Trigger WHERE IsActive='Y'";
         PreparedStatement ps = null; ResultSet rs = null;
         try {
             ps = DB.prepareStatement(sql, null);
             rs = ps.executeQuery();
-            while (rs.next()) {
-                String tableName = rs.getString(1);
-                String topic = topicFor(rs.getString(2));
-                if (topic == null || Util.isEmpty(tableName, true)) continue;
-                byTopic.computeIfAbsent(topic, k -> new HashSet<>()).add(tableName);
-            }
+            while (rs.next()) loaded.add(rs.getInt(1));
         } catch (Exception ex) {
-            // DB pode não estar pronto no boot, ou tabela ainda não migrada: fail-safe.
-            log.warning("RequestTriggerEventHandler: sem gatilhos registrados (" + ex.getMessage() + ")");
+            log.warning("RequestTriggerEventHandler: falha ao carregar tabelas observadas (" + ex.getMessage() + ")");
+            return null; // tenta de novo no próximo evento
         } finally {
             DB.close(rs, ps);
         }
-        for (Map.Entry<String, Set<String>> e : byTopic.entrySet())
-            for (String tableName : e.getValue())
-                registerTableEvent(e.getKey(), tableName);
-        if (!byTopic.isEmpty())
-            log.info("Gatilhos do orquestrador registrados: " + byTopic);
+        watchedTableIds = loaded;
+        log.info("Orquestrador: tabelas observadas por gatilho = " + loaded);
+        return loaded;
     }
 
     @Override
     protected void doHandleEvent(Event event) {
+        // Guard anti-reentrância: um efeito NATIVE_SOURCE (ex.: solicitação→lead) suprime os
+        // gatilhos disparados pelo save do alvo (ex.: lead→solicitação) pra não duplicar o par.
+        if (Boolean.TRUE.equals(OrchestratorEngine.SUPPRESS_CASCADE.get())) return;
         PO po = getPO(event);
         if (po == null) return;
         String evt = eventFor(event.getTopic());
         if (evt == null) return;
+
+        // Tópicos de PO registrados globalmente (todas as tabelas). Skip rápido em
+        // memória: só tabelas com gatilho ativo seguem pro loadTriggers — evita uma
+        // query por PO-save do ERP inteiro.
+        Set<Integer> watched = getWatchedTableIds();
+        if (watched == null || !watched.contains(po.get_Table_ID())) return;
 
         List<Object[]> triggers = loadTriggers(po.get_Table_ID(), evt, po.get_TrxName());
         if (triggers.isEmpty()) return;
@@ -235,17 +258,6 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
         } catch (Throwable ex) {
             log.warning("Falha ao avaliar condição do gatilho: " + ex.getMessage());
             return false;
-        }
-    }
-
-    private static String topicFor(String evt) {
-        if (evt == null) return null;
-        switch (evt) {
-            case "BEFORE_NEW":    return IEventTopics.PO_BEFORE_NEW;
-            case "AFTER_NEW":     return IEventTopics.PO_AFTER_NEW;
-            case "BEFORE_CHANGE": return IEventTopics.PO_BEFORE_CHANGE;
-            case "AFTER_CHANGE":  return IEventTopics.PO_AFTER_CHANGE;
-            default:              return null;
         }
     }
 

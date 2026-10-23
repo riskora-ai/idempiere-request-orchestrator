@@ -62,6 +62,16 @@ public class OrchestratorEngine {
 
     private static final CLogger log = CLogger.getCLogger(OrchestratorEngine.class);
 
+    /**
+     * Guard anti-reentrância das automações aninhadas: quando um efeito
+     * {@code CREATE_RECORD} com {@code RKR_LinkMode=NATIVE_SOURCE} cria o alvo
+     * (ex.: solicitação Comercial → cria lead), o save do alvo é feito com este
+     * flag LIGADO para que o {@code RequestTriggerEventHandler} PULE os gatilhos
+     * disparados por esse save (ex.: lead→solicitação) — evita a solicitação
+     * duplicada do par lead↔solicitação. É a origem que vira o vínculo.
+     */
+    public static final ThreadLocal<Boolean> SUPPRESS_CASCADE = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
     // Vínculo pai/filha = campo NATIVO R_Request.R_RequestRelated_ID ("Master Issue"):
     // filha.R_RequestRelated_ID = pai (mesma direção do helper nativo de "criar a partir de").
 
@@ -462,8 +472,31 @@ public class OrchestratorEngine {
             target.set_ValueOfColumn("SalesRep_ID", sr > 0 ? sr : Env.getAD_User_ID(ctx));
         }
 
-        target.saveEx();
-        return target.get_ID();
+        // NATIVE_SOURCE: a ORIGEM vira o vínculo do alvo criado (ex.: a solicitação Comercial
+        // "aponta" pro lead criado). Suprime automações aninhadas durante o save do alvo pra
+        // criar o lead NÃO re-disparar lead→solicitação (anti-duplicação do par).
+        boolean linkSource = "NATIVE_SOURCE".equals(ef.get_ValueAsString("RKR_LinkMode"));
+        if (linkSource) {
+            Boolean prev = SUPPRESS_CASCADE.get();
+            SUPPRESS_CASCADE.set(Boolean.TRUE);
+            try { target.saveEx(); }
+            finally { SUPPRESS_CASCADE.set(prev); }
+        } else {
+            target.saveEx();
+        }
+        int targetId = target.get_ID();
+
+        // Link-back na ORIGEM: source.(AD_Table_ID, Record_ID) → alvo criado. SQL direto (sem
+        // re-disparar evento de modelo na origem, que está no meio do próprio AFTER_NEW).
+        if (linkSource && source != null
+                && source.get_ColumnIndex("AD_Table_ID") >= 0 && source.get_ColumnIndex("Record_ID") >= 0) {
+            String srcTable = MTable.get(ctx, source.get_Table_ID()).getTableName();
+            DB.executeUpdateEx("UPDATE " + srcTable + " SET AD_Table_ID=?, Record_ID=? WHERE " + srcTable + "_ID=?",
+                    new Object[] { targetTableId, targetId, source.get_ID() }, trxName);
+            source.set_ValueNoCheck("AD_Table_ID", targetTableId);
+            source.set_ValueNoCheck("Record_ID", targetId);
+        }
+        return targetId;
     }
 
     // ---------------------------------------------------------------------
@@ -755,7 +788,8 @@ public class OrchestratorEngine {
 
     private void applyLinkBack(PO target, PO source, MRequestEffect ef) {
         String mode = ef.get_ValueAsString("RKR_LinkMode");
-        if (Util.isEmpty(mode, true) || "NONE".equals(mode) || source == null)
+        // NATIVE_SOURCE linka a ORIGEM (tratado no createRecord), não o alvo → no-op aqui.
+        if (Util.isEmpty(mode, true) || "NONE".equals(mode) || "NATIVE_SOURCE".equals(mode) || source == null)
             return;
         int sourceId = source.get_ID();
         switch (mode) {
