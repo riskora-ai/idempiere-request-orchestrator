@@ -4,7 +4,10 @@ import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
+import java.sql.Savepoint;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,6 +75,12 @@ public class OrchestratorEngine {
      */
     public static final ThreadLocal<Boolean> SUPPRESS_CASCADE = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
+    /** Profundidade máxima de ações encadeadas (RUN_ACTION → ação → RUN_ACTION ...). */
+    public static final int MAX_ACTION_DEPTH = 5;
+
+    /** Pilha "R_Request_ID:ActionCode" das ações em execução na thread (anti-ciclo/profundidade). */
+    private static final ThreadLocal<Deque<String>> ACTION_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+
     // Vínculo pai/filha = campo NATIVO R_Request.R_RequestRelated_ID ("Master Issue"):
     // filha.R_RequestRelated_ID = pai (mesma direção do helper nativo de "criar a partir de").
 
@@ -93,6 +102,35 @@ public class OrchestratorEngine {
      *         disponível para o estado atual, ou um guard VALIDATE falha.
      */
     public ActionResult executeAction(int R_Request_ID, String actionCode, ActionInput input) {
+        // pilha de ações em andamento nesta thread (RUN_ACTION encadeia ações em outras solicitações):
+        // protege contra ciclo (mesmo par solicitação+ação) e cadeia profunda demais
+        Deque<String> stack = ACTION_STACK.get();
+        String key = R_Request_ID + ":" + actionCode;
+        if (stack.contains(key))
+            throw new AdempiereException("Ciclo de acoes detectado: " + actionCode + " em #" + R_Request_ID);
+        if (stack.size() >= MAX_ACTION_DEPTH)
+            throw new AdempiereException("Cadeia de acoes excedeu " + MAX_ACTION_DEPTH + " niveis");
+        stack.push(key);
+        try {
+            return doExecuteAction(R_Request_ID, actionCode, input);
+        } finally {
+            stack.pop();
+            if (stack.isEmpty())
+                ACTION_STACK.remove();
+        }
+    }
+
+    /** Ação (solicitação+código) já em execução nesta thread, ou cadeia no limite? (RUN_ACTION pula). */
+    static String chainBlockReason(int R_Request_ID, String actionCode) {
+        Deque<String> stack = ACTION_STACK.get();
+        if (stack.contains(R_Request_ID + ":" + actionCode))
+            return "ciclo (a mesma acao ja esta em execucao nesta cadeia)";
+        if (stack.size() >= MAX_ACTION_DEPTH)
+            return "cadeia de acoes no limite de " + MAX_ACTION_DEPTH + " niveis";
+        return null;
+    }
+
+    private ActionResult doExecuteAction(int R_Request_ID, String actionCode, ActionInput input) {
         if (input == null)
             input = new ActionInput();
 
@@ -149,6 +187,13 @@ public class OrchestratorEngine {
                     break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_Notify:
                     applyNotify(req, ef, tr, input);
+                    break;
+                case MRequestEffect.EFFECTTYPE_RunAction:
+                    // grava o estado atual antes: os guards do alvo (ex.: NO_OPEN_CHILDREN da mãe)
+                    // precisam enxergar esta solicitação já no status novo
+                    req.saveEx();
+                    runAction(req, ef, false);
+                    req.load(trxName); // o alvo pode ter mexido nesta (ex.: SET_STATUS CHILD)
                     break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_Validate:
                     break; // já tratado nos guards
@@ -230,10 +275,11 @@ public class OrchestratorEngine {
         }
     }
 
-    /** Tem alguma solicitação relacionada (filha) com status ainda ABERTO (R_Status.IsOpen)? */
+    /** Tem alguma filha BLOQUEANTE com status ainda ABERTO (R_Status.IsOpen)? Sucessoras não
+     *  seguram a mãe (a Lead encerra com o Orçamento em andamento). Sem tipo = bloqueante. */
     private boolean hasOpenChildren(MRequest req) {
         return new Query(ctx, MRequest.Table_Name,
-                "R_RequestRelated_ID=? AND IsActive='Y' AND R_Status_ID IN "
+                "R_RequestRelated_ID=? AND IsActive='Y' AND COALESCE(RKR_RelationType,'B')='B' AND R_Status_ID IN "
                         + "(SELECT R_Status_ID FROM R_Status WHERE IsOpen='Y')", trxName)
                 .setParameters(req.get_ID()).count() > 0;
     }
@@ -394,7 +440,17 @@ public class OrchestratorEngine {
     private int applyCreateChild(MRequest parent, MRequestEffect ef, ActionInput input) {
         MRequest child = new MRequest(ctx, 0, trxName);
         child.setAD_Org_ID(parent.getAD_Org_ID());
-        child.setR_RequestType_ID(parent.getR_RequestType_ID());
+        // tipo da filha: o do efeito (ex.: Lead gera Orçamento) ou, se vazio, o da mãe (histórico)
+        int childType = ef.getChildRequestType_ID();
+        child.setR_RequestType_ID(childType > 0 ? childType : parent.getR_RequestType_ID());
+        // vínculo: bloqueante (mãe espera) ou sucessora (mãe passa o bastão)
+        if (child.get_ColumnIndex(MRequestEffect.COLUMNNAME_RKR_RelationType) >= 0)
+            child.set_ValueOfColumn(MRequestEffect.COLUMNNAME_RKR_RelationType, ef.getRelationType());
+        // herança do documento vinculado (ex.: o Planilhamento nasce apontando pro mesmo orçamento)
+        if (ef.isInheritRecord() && parent.getAD_Table_ID() > 0 && parent.getRecord_ID() > 0) {
+            child.setAD_Table_ID(parent.getAD_Table_ID());
+            child.setRecord_ID(parent.getRecord_ID());
+        }
         child.setSummary(buildChildSummary(parent, input));
         if (ef.getR_Status_ID() > 0)
             child.setR_Status_ID(ef.getR_Status_ID());
@@ -541,6 +597,148 @@ public class OrchestratorEngine {
         log.info("UPDATE_RECORD atualizou " + count + " registro(s) de " + table.getTableName()
                 + " (efeito " + ef.get_ID() + ")");
         return count;
+    }
+
+    // ---------------------------------------------------------------------
+    // RUN_ACTION — executa uma ação (transição) em outra(s) solicitação(ões)
+    // ---------------------------------------------------------------------
+
+    /** Entrada p/ o trigger handler: documento (ou solicitação) salvo dispara ação nas solicitações alvo. */
+    public int runActionFromTrigger(PO source, int effectId) {
+        return runAction(source, new MRequestEffect(ctx, effectId, trxName), true);
+    }
+
+    /**
+     * RUN_ACTION — roda a ação {@code RKR_TargetActionCode} em cada solicitação alvo, passando
+     * pelos guards e efeitos DELA (via {@link #executeAction}). Alvos pelo escopo:
+     * <ul>
+     *   <li>{@code PARENT}/{@code CHILD} — mãe/filhas da solicitação de origem;</li>
+     *   <li>{@code LINKED} — solicitações abertas vinculadas ao registro de origem
+     *       ({@code AD_Table_ID}/{@code Record_ID}), ou pelo {@code RKR_TargetLocator}
+     *       (WHERE sobre R_Request com tokens {@code @coluna@} da origem);</li>
+     *   <li>{@code CURRENT} — a própria origem; só em gatilho (numa transição seria re-entrar
+     *       na ação em andamento).</li>
+     * </ul>
+     * Alvo sem a ação disponível no status atual, ou bloqueado por ciclo/profundidade, é
+     * PULADO (log + nota no alvo). Guard reprovado no alvo: em gatilho ({@code fromTrigger})
+     * o documento salva mesmo assim — desfaz só o que a ação do alvo fez (savepoint) e anota
+     * no alvo; numa transição, a exceção sobe e cancela a ação inteira.
+     *
+     * @return quantas ações foram executadas
+     */
+    int runAction(PO source, MRequestEffect ef, boolean fromTrigger) {
+        String actionCode = ef.getTargetActionCode();
+        if (Util.isEmpty(actionCode, true)) {
+            log.warning("RUN_ACTION sem RKR_TargetActionCode (efeito " + ef.get_ID() + ")");
+            return 0;
+        }
+        actionCode = actionCode.trim();
+        String origin = describeOrigin(source);
+        int done = 0;
+        for (MRequest target : resolveRunActionTargets(source, ef, fromTrigger)) {
+            String chainBlock = chainBlockReason(target.get_ID(), actionCode);
+            if (chainBlock != null) {
+                log.warning("RUN_ACTION " + actionCode + " em #" + target.getDocumentNo() + " pulada: " + chainBlock);
+                continue;
+            }
+            if (OrchestratorService.get().resolveTransition(target, actionCode, trxName) == null) {
+                appendRequestNote(target, "[Acao " + actionCode + " ignorada] nao disponivel no status atual"
+                        + " (disparada por " + origin + ")");
+                continue;
+            }
+            ActionInput in = new ActionInput().setNote("disparada por " + origin);
+            if (!fromTrigger) {
+                new OrchestratorEngine(ctx, trxName).executeAction(target.get_ID(), actionCode, in);
+                done++;
+                continue;
+            }
+            Trx trx = Util.isEmpty(trxName, true) ? null : Trx.get(trxName, false);
+            Savepoint sp = null;
+            try {
+                if (trx != null)
+                    sp = trx.setSavepoint(null);
+                new OrchestratorEngine(ctx, trxName).executeAction(target.get_ID(), actionCode, in);
+                if (sp != null)
+                    trx.releaseSavepoint(sp);
+                done++;
+            } catch (Exception ex) {
+                String msg = ex.getLocalizedMessage();
+                log.warning("RUN_ACTION " + actionCode + " falhou em #" + target.getDocumentNo() + ": " + msg);
+                if (sp != null) {
+                    try {
+                        trx.rollback(sp); // desfaz só o que a ação do alvo aplicou
+                    } catch (Exception rb) {
+                        // não dá pra isolar: re-lança pra não deixar efeito pela metade
+                        throw new AdempiereException("RUN_ACTION " + actionCode
+                                + " falhou e nao foi possivel desfazer: " + msg, ex);
+                    }
+                } else if (trx == null) {
+                    log.warning("RUN_ACTION sem trx: efeitos parciais podem ter ficado em #" + target.getDocumentNo());
+                }
+                appendRequestNote(new MRequest(ctx, target.get_ID(), trxName),
+                        "[Acao " + actionCode + " nao aplicada] " + msg + " (disparada por " + origin + ")");
+            }
+        }
+        return done;
+    }
+
+    private List<MRequest> resolveRunActionTargets(PO source, MRequestEffect ef, boolean fromTrigger) {
+        String scope = ef.getRKR_TargetScope();
+        if (Util.isEmpty(scope, true))
+            scope = X_RKR_Request_Effect.RKR_TARGETSCOPE_Current;
+        List<MRequest> out = new ArrayList<>();
+        if (MRequestEffect.TARGETSCOPE_Linked.equals(scope)) {
+            String locator = ef.get_ValueAsString("RKR_TargetLocator");
+            StringBuilder where = new StringBuilder("R_Request.IsActive='Y' AND R_Request.R_Status_ID IN "
+                    + "(SELECT R_Status_ID FROM R_Status WHERE COALESCE(IsClosed,'N')='N')");
+            List<Object> params = new ArrayList<>();
+            if (Util.isEmpty(locator, true)) {
+                where.append(" AND R_Request.AD_Table_ID=? AND R_Request.Record_ID=?");
+                params.add(source.get_Table_ID());
+                params.add(source.get_ID());
+            } else {
+                where.append(" AND (").append(resolveLocatorTokens(locator, source, params)).append(")");
+            }
+            out.addAll(new Query(ctx, MRequest.Table_Name, where.toString(), trxName)
+                    .setParameters(params.toArray()).setOrderBy("R_Request_ID").list());
+            return out;
+        }
+        if (!(source instanceof MRequest)) {
+            // PARENT/CHILD/CURRENT exigem solicitação de origem; trigger em documento usa LINKED
+            MRequest asReq = source.get_Table_ID() == MRequest.Table_ID
+                    ? new MRequest(ctx, source.get_ID(), trxName) : null;
+            if (asReq == null || asReq.get_ID() <= 0) {
+                log.warning("RUN_ACTION escopo " + scope + " exige origem R_Request (efeito " + ef.get_ID() + ")");
+                return out;
+            }
+            source = asReq;
+        }
+        MRequest req = (MRequest) source;
+        if (X_RKR_Request_Effect.RKR_TARGETSCOPE_Current.equals(scope)) {
+            if (!fromTrigger) {
+                log.warning("RUN_ACTION escopo CURRENT numa transicao ignorado (re-entraria na acao em andamento)");
+                return out;
+            }
+            out.add(req);
+            return out;
+        }
+        return resolveScopeTargets(req, scope);
+    }
+
+    /** Rótulo da origem pra timeline: "Solicitacao #123" ou "C_Order #1000456". */
+    private String describeOrigin(PO source) {
+        if (source instanceof MRequest)
+            return "Solicitacao #" + ((MRequest) source).getDocumentNo();
+        String dn = source.get_ColumnIndex("DocumentNo") >= 0 ? source.get_ValueAsString("DocumentNo") : null;
+        if (Util.isEmpty(dn, true) && source.get_ColumnIndex("Name") >= 0)
+            dn = source.get_ValueAsString("Name");
+        return source.get_TableName() + " " + (Util.isEmpty(dn, true) ? "#" + source.get_ID() : dn);
+    }
+
+    private void appendRequestNote(MRequest target, String note) {
+        MRequestUpdate upd = new MRequestUpdate(target);
+        upd.setResult(note);
+        upd.saveEx();
     }
 
     /** Se o alvo for uma solicitacao (MRequest) e houver RKR_Message, registra uma iteracao
@@ -802,6 +1000,8 @@ public class OrchestratorEngine {
             case "RELATED_REQUEST":
                 if (target.get_ColumnIndex("R_RequestRelated_ID") >= 0)
                     target.set_ValueOfColumn("R_RequestRelated_ID", sourceId);
+                if (target.get_ColumnIndex(MRequestEffect.COLUMNNAME_RKR_RelationType) >= 0)
+                    target.set_ValueOfColumn(MRequestEffect.COLUMNNAME_RKR_RelationType, ef.getRelationType());
                 break;
             case "FK_COLUMN":
                 String fk = ef.get_ValueAsString("RKR_LinkColumnName");

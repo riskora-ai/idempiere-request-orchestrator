@@ -23,6 +23,7 @@ import org.compiere.util.Util;
 import org.osgi.service.event.Event;
 import org.riskora.request.engine.ActionInput;
 import org.riskora.request.engine.OrchestratorEngine;
+import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.spi.IRequestExpressionEvaluator;
 
 /**
@@ -163,6 +164,14 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
         } else if ("UPDATE_FIELD".equals(type)) {
             // roteamento/triagem: aplica o efeito ao PRÓPRIO registro (ex.: seta tipo/grupo no BEFORE_NEW)
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).applyFieldMapsToCurrent(po, effectId);
+        } else if (MRequestEffect.EFFECTTYPE_RunAction.equals(type)) {
+            // documento salvo → ação nas solicitações vinculadas. Só AFTER_*: no BEFORE o registro
+            // ainda não está gravado (e a solicitação alvo leria o estado antigo).
+            if (!evt.startsWith("AFTER")) {
+                log.warning("Gatilho RUN_ACTION exige evento AFTER_*; ignorado em " + evt + " (efeito " + effectId + ")");
+                return;
+            }
+            new OrchestratorEngine(po.getCtx(), po.get_TrxName()).runActionFromTrigger(po, effectId);
         } else if ("CLASSIFY_AI".equals(type)) {
             // classificação por IA: escolhe o tipo pelo conteúdo (lê as descrições dos tipos)
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).classifyRequestType(po, effectId);
