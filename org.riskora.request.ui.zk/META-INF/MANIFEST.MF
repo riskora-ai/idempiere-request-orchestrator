@@ -1,0 +1,21 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: Request Orchestrator UI (ZK)
+Bundle-SymbolicName: org.riskora.request.ui.zk
+Bundle-Version: 12.0.0.qualifier
+Bundle-Vendor: Riskora
+Service-Component: OSGI-INF/*.xml
+Export-Package: org.riskora.request.ui.zk
+Require-Bundle: org.adempiere.base;bundle-version="12.0.0",
+ org.adempiere.plugin.utils;bundle-version="12.0.0",
+ org.adempiere.ui;bundle-version="12.0.0",
+ org.adempiere.ui.zk;bundle-version="12.0.0",
+ zk;bundle-version="8.6.0",
+ zcommon;bundle-version="8.6.0",
+ zul;bundle-version="8.6.0",
+ org.riskora.request;bundle-version="12.0.0"
+Automatic-Module-Name: org.riskora.request.ui.zk
+Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-ActivationPolicy: lazy
+Bundle-ClassPath: .,
+ lib/freemarker.jar

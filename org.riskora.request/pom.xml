@@ -10,4 +10,33 @@
 	</parent>
 	<artifactId>org.riskora.request</artifactId>
 	<packaging>eclipse-plugin</packaging>
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<executions>
+					<execution>
+						<phase>validate</phase>
+						<goals>
+							<goal>copy</goal>
+						</goals>
+						<configuration>
+							<artifactItems>
+								<!-- Avaliador padrão das condições (gatilhos/VALIDATE) — o bundle
+								     instala sozinho num iDempiere limpo, sem o org.riskora.base. -->
+								<artifactItem>
+									<groupId>org.apache.commons</groupId>
+									<artifactId>commons-jexl3</artifactId>
+									<version>3.3</version>
+								</artifactItem>
+							</artifactItems>
+							<outputDirectory>lib</outputDirectory>
+							<stripVersion>true</stripVersion>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
+	</build>
 </project>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feature
+      id="org.riskora.request.feature"
+      label="Riskora Solicitações"
+      version="12.0.0.qualifier"
+      provider-name="Riskora">
+
+   <description url="https://riskora.ai">
+      Orquestrador de solicitações sobre o R_Request nativo: transições, efeitos,
+      gatilhos, cascata mãe/filhas e a Central de Solicitações (kanban). Instala
+      sozinho num iDempiere 12 — não depende do restante da plataforma Riskora.
+   </description>
+
+   <copyright url="https://riskora.ai">
+      Copyright (c) Riskora. Todos os direitos reservados.
+   </copyright>
+
+   <license url="https://riskora.ai/termos">
+      Uso sob licenca proprietaria Riskora. Consulte os termos em
+      https://riskora.ai/termos.
+   </license>
+
+   <plugin
+         id="org.riskora.request"
+         version="0.0.0"/>
+
+   <plugin
+         id="org.riskora.request.ui.zk"
+         version="0.0.0"/>
+
+</feature>
