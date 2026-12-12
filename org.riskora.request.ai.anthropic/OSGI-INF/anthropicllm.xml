@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Infra de LLM via SDK oficial da Anthropic, para instalações sem a Riskora. Ranking 0: o
+     provider da Riskora (org.riskora.base, ranking 1), quando instalado, tem precedência. -->
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.1.0" name="org.riskora.request.ai.anthropic">
+   <implementation class="org.riskora.request.ai.anthropic.AnthropicRequestLLM"/>
+   <service>
+      <provide interface="org.riskora.request.spi.IRequestLLM"/>
+   </service>
+   <property name="service.ranking" type="Integer" value="0"/>
+</scr:component>

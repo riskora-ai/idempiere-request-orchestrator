@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feature
+      id="org.riskora.request.ai.feature"
+      label="Riskora Solicitações — IA (Anthropic)"
+      version="14.0.0.qualifier"
+      provider-name="Riskora">
+
+   <description url="https://riskora.ai">
+      Escolha por IA do orquestrador de solicitações (atribuição e classificação) com o
+      SDK oficial da Anthropic, para instalações sem a plataforma Riskora. Configure as
+      SysConfig REQO_AI_API_KEY e, opcionalmente, REQO_AI_MODEL. Na Riskora não é
+      necessário: a infraestrutura de IA dela tem precedência.
+   </description>
+
+   <copyright url="https://riskora.ai">
+      Copyright (c) Riskora. Todos os direitos reservados.
+   </copyright>
+
+   <license url="https://riskora.ai/termos">
+      Uso sob licenca proprietaria Riskora. Consulte os termos em
+      https://riskora.ai/termos.
+   </license>
+
+   <requires>
+      <import feature="org.riskora.request.feature" version="14.0.0" match="greaterOrEqual"/>
+   </requires>
+
+   <plugin
+         id="org.riskora.request.ai.anthropic"
+         version="0.0.0"/>
+
+</feature>

@@ -5,14 +5,16 @@ Bundle-SymbolicName: org.riskora.request
 Bundle-Version: 14.0.0.qualifier
 Bundle-Vendor: Riskora
 Service-Component: OSGI-INF/*.xml
-Export-Package: org.riskora.request.engine,
+Export-Package: org.riskora.request.ai,
+ org.riskora.request.engine,
  org.riskora.request.model,
  org.riskora.request.expression,
  org.riskora.request.service,
  org.riskora.request.spi
 Require-Bundle: org.adempiere.base;bundle-version="12.0.0",
  org.adempiere.plugin.utils;bundle-version="12.0.0"
-Import-Package: org.apache.commons.logging,
+Import-Package: com.google.gson,
+ org.apache.commons.logging,
  org.osgi.service.event;version="1.4.0"
 Automatic-Module-Name: org.riskora.request
 Bundle-RequiredExecutionEnvironment: JavaSE-17

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Escolha por IA (feature). Qual LLM chamar vem do SPI IRequestLLM: Riskora (ranking 1) ou
+     o bundle opcional org.riskora.request.ai.anthropic (ranking 0). Sem IRequestLLM, desligada. -->
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.1.0" name="org.riskora.request.aichooser">
+   <implementation class="org.riskora.request.ai.RequestAIChooser"/>
+   <service>
+      <provide interface="org.riskora.request.spi.IRequestAIChooser"/>
+   </service>
+   <property name="service.ranking" type="Integer" value="0"/>
+</scr:component>
