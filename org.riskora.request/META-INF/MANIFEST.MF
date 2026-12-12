@@ -7,6 +7,7 @@ Bundle-Vendor: Riskora
 Service-Component: OSGI-INF/*.xml
 Export-Package: org.riskora.request.engine,
  org.riskora.request.model,
+ org.riskora.request.expression,
  org.riskora.request.service,
  org.riskora.request.spi
 Require-Bundle: org.adempiere.base;bundle-version="12.0.0",

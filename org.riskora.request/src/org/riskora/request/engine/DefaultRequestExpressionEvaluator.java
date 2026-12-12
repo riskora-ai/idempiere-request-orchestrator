@@ -10,6 +10,7 @@ import org.apache.commons.jexl3.introspection.JexlPermissions;
 import org.compiere.model.PO;
 import org.compiere.util.CLogger;
 import org.compiere.util.Util;
+import org.riskora.request.expression.ExpressionNamespaces;
 import org.riskora.request.spi.IRequestExpressionEvaluator;
 
 /**
@@ -22,8 +23,10 @@ import org.riskora.request.spi.IRequestExpressionEvaluator;
  * comportamento na Riskora não muda.
  *
  * <p>Mesma semântica do provider da Riskora para o que é comum: contexto = colunas do PO
- * de origem + variáveis extras; modo strict (variável inexistente = erro → condição
- * falsa); sandbox RESTRICTED (sem reflexão); falha nunca derruba o registro de origem.
+ * de origem + variáveis extras; namespaces math:/datas: (grafia Math./Datas. aceita);
+ * modo strict (variável inexistente = erro → condição falsa); sandbox RESTRICTED (sem
+ * reflexão, só as classes dos namespaces liberadas); falha nunca derruba o registro de
+ * origem. Só o conform: (dados da Riskora) fica de fora.
  */
 public class DefaultRequestExpressionEvaluator implements IRequestExpressionEvaluator {
 
@@ -33,7 +36,11 @@ public class DefaultRequestExpressionEvaluator implements IRequestExpressionEval
             .cache(256)
             .strict(true)
             .silent(false)
-            .permissions(JexlPermissions.RESTRICTED)
+            // math:/datas: (grafia Math./Datas. reescrita em eval) — mesmos namespaces do
+            // FormulaParser da Riskora; a sandbox RESTRICTED libera só essas classes.
+            .namespaces(ExpressionNamespaces.namespaces())
+            .permissions(new JexlPermissions.ClassPermissions(
+                    JexlPermissions.RESTRICTED, ExpressionNamespaces.classNames()))
             .create();
 
     @Override
@@ -61,7 +68,8 @@ public class DefaultRequestExpressionEvaluator implements IRequestExpressionEval
     }
 
     private static Object eval(PO source, String jexl, Map<String, Object> vars) {
-        return JEXL.createExpression(jexl.trim()).evaluate(new MapContext(buildContext(source, vars)));
+        String expr = ExpressionNamespaces.mapOutsideLiterals(jexl.trim(), ExpressionNamespaces::rewrite);
+        return JEXL.createExpression(expr).evaluate(new MapContext(buildContext(source, vars)));
     }
 
     /** Colunas do PO de origem + variáveis extras (as extras sobrescrevem). */
