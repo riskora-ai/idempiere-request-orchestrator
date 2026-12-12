@@ -5,6 +5,7 @@ Bundle-SymbolicName: org.riskora.request
 Bundle-Version: 14.0.0.qualifier
 Bundle-Vendor: Riskora
 Service-Component: OSGI-INF/*.xml
+Bundle-Activator: org.adempiere.plugin.utils.Incremental2PackActivator
 Export-Package: org.riskora.request.ai,
  org.riskora.request.engine,
  org.riskora.request.model,
