@@ -2,7 +2,7 @@
 <feature
       id="org.riskora.request.feature"
       label="Riskora Solicitações"
-      version="12.0.0.qualifier"
+      version="14.0.0.qualifier"
       provider-name="Riskora">
 
    <description url="https://riskora.ai">

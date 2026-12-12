@@ -2,7 +2,7 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: Request Orchestrator UI (ZK)
 Bundle-SymbolicName: org.riskora.request.ui.zk
-Bundle-Version: 12.0.0.qualifier
+Bundle-Version: 14.0.0.qualifier
 Bundle-Vendor: Riskora
 Service-Component: OSGI-INF/*.xml
 Export-Package: org.riskora.request.ui.zk
