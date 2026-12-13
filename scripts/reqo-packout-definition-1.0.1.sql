@@ -3,7 +3,7 @@
 -- processo "Create Default Request Flow" e a pasta de menu "Requests" (C3).
 --
 -- NÃO é migration: recria o registro de AD_Package_Exp "org.riskora.request" (client System)
--- numa base de desenvolvimento com a 202612141000_RISKORA-REQ-DEFAULT-FLOW aplicada. Depois,
+-- numa base de desenvolvimento com o processo e a pasta de menu criados (2Pack 1.0.1). Depois,
 -- na janela "Pack Out" (System / System Administrator), abrir o pacote e "Export Package".
 --
 -- Uso: psql -d <db> -v ON_ERROR_STOP=1 -f scripts/reqo-packout-definition-1.0.1.sql

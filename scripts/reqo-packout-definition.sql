@@ -3,7 +3,8 @@
 -- org.riskora.request (META-INF/2Pack_<versão>.zip, aplicado pelo Incremental2PackActivator).
 --
 -- NÃO é migration: cria/recria um registro de AD_Package_Exp (client System) numa base de
--- desenvolvimento com o dicionário REQO aplicado (202612121100). Depois, na janela
+-- desenvolvimento com o dicionário REQO (o 2Pack é a fonte do dicionário do plugin; mudanças
+-- feitas na base de desenvolvimento entram numa versão nova do 2Pack). Depois, na janela
 -- "Pack Out" (logado em System / System Administrator), abrir o pacote e "Export Package".
 --
 -- Uso: psql -d <db> -v ON_ERROR_STOP=1 -v version=1.0.0 -f scripts/reqo-packout-definition.sql
