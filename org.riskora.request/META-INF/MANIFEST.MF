@@ -10,6 +10,7 @@ Export-Package: org.riskora.request.ai,
  org.riskora.request.engine,
  org.riskora.request.i18n,
  org.riskora.request.model,
+ org.riskora.request.process,
  org.riskora.request.expression,
  org.riskora.request.service,
  org.riskora.request.spi

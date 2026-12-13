@@ -19,6 +19,8 @@ import org.compiere.model.PO;
 import org.compiere.util.CLogger;
 import org.compiere.util.DB;
 import org.compiere.util.Env;
+import org.compiere.util.Trx;
+import org.compiere.util.TrxEventListener;
 import org.compiere.util.Util;
 import org.osgi.service.event.Event;
 import org.riskora.request.engine.ActionInput;
@@ -46,11 +48,13 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
 
     /**
      * AD_Table_ID observados por algum gatilho ATIVO. Cache lazy (carregado no 1º
-     * evento, já com o banco pronto — NÃO no boot). Mudança em QUAIS tabelas
-     * observar só reflete em restart (mesma semântica de sempre); a condição/efeito
-     * de cada gatilho segue lida FRESCA por evento em {@link #loadTriggers}.
+     * evento, já com o banco pronto — NÃO no boot) e descartado quando um gatilho é salvo
+     * neste servidor; a condição/efeito de cada gatilho segue lida FRESCA por evento em
+     * {@link #loadTriggers}.
      */
     private volatile Set<Integer> watchedTableIds = null;
+
+    private static final String TRIGGER_TABLE = "RKR_Request_Trigger";
 
     @Override
     protected void initialize() {
@@ -65,6 +69,33 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
         registerEvent(IEventTopics.PO_AFTER_NEW);
         registerEvent(IEventTopics.PO_BEFORE_CHANGE);
         registerEvent(IEventTopics.PO_AFTER_CHANGE);
+    }
+
+    /**
+     * Descarta o cache de tabelas observadas depois do commit do gatilho salvo: antes dele, a
+     * releitura (sem transação) não enxergaria o gatilho novo e cachearia a lista antiga.
+     */
+    private void resetWatchedTablesAfterCommit(String trxName) {
+        Trx trx = trxName != null ? Trx.get(trxName, false) : null;
+        if (trx == null) {
+            watchedTableIds = null;
+            return;
+        }
+        trx.addTrxEventListener(new TrxEventListener() {
+            @Override
+            public void afterCommit(Trx t, boolean success) {
+                if (success)
+                    watchedTableIds = null;
+            }
+
+            @Override
+            public void afterRollback(Trx t, boolean success) {
+            }
+
+            @Override
+            public void afterClose(Trx t) {
+            }
+        });
     }
 
     /** Tabelas observadas por gatilho ativo; null enquanto o banco não estiver pronto (tenta de novo). */
@@ -99,6 +130,13 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
         if (po == null) return;
         String evt = eventFor(event.getTopic());
         if (evt == null) return;
+        // gatilho criado/alterado (janela, processo "Create Default Request Flow"): relê as tabelas
+        // observadas no próximo evento, sem precisar de restart
+        if (TRIGGER_TABLE.equals(po.get_TableName())) {
+            if (evt.startsWith("AFTER"))
+                resetWatchedTablesAfterCommit(po.get_TrxName());
+            return;
+        }
 
         // Tópicos de PO registrados globalmente (todas as tabelas). Skip rápido em
         // memória: só tabelas com gatilho ativo seguem pro loadTriggers — evita uma
@@ -106,7 +144,7 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
         Set<Integer> watched = getWatchedTableIds();
         if (watched == null || !watched.contains(po.get_Table_ID())) return;
 
-        List<Object[]> triggers = loadTriggers(po.get_Table_ID(), evt, po.get_TrxName());
+        List<Object[]> triggers = loadTriggers(po.get_Table_ID(), evt, po.getAD_Client_ID(), po.get_TrxName());
         if (triggers.isEmpty()) return;
 
         // Cadeia de regras (estilo firewall/activation-group): quando uma regra que "encerra o
@@ -201,18 +239,21 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
 
     // ---- helpers de leitura (SQL direto; sem classe de modelo typed nesta fase) ----
 
-    private List<Object[]> loadTriggers(int tableId, String evt, String trx) {
+    /** Gatilhos do client do registro + os de System (client 0), que valem para todos. */
+    private List<Object[]> loadTriggers(int tableId, String evt, int clientId, String trx) {
         List<Object[]> out = new ArrayList<>();
         String sql = "SELECT RKR_Request_Trigger_ID, RKR_Condition, RKR_WatchColumns, "
                 + "COALESCE(RKR_Request_Effect_ID,0), COALESCE(RKR_Request_Transition_ID,0), "
                 + "COALESCE(RKR_MatchGroup,''), COALESCE(RKR_StopsGroup,'N') "
                 + "FROM RKR_Request_Trigger WHERE IsActive='Y' AND AD_Table_ID=? AND RKR_TriggerEvent=? "
+                + "AND AD_Client_ID IN (0,?) "
                 + "ORDER BY SeqNo, RKR_Request_Trigger_ID";
         PreparedStatement ps = null; ResultSet rs = null;
         try {
             ps = DB.prepareStatement(sql, trx);
             ps.setInt(1, tableId);
             ps.setString(2, evt);
+            ps.setInt(3, clientId);
             rs = ps.executeQuery();
             while (rs.next())
                 out.add(new Object[] { rs.getInt(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),

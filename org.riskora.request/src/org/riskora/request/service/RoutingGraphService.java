@@ -8,6 +8,7 @@ import java.util.Properties;
 import org.compiere.model.Query;
 import org.compiere.util.CLogger;
 import org.compiere.util.DB;
+import org.compiere.util.Env;
 import org.compiere.util.Util;
 import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.model.MRequestTransition;
@@ -64,7 +65,7 @@ public class RoutingGraphService {
             tParams = new Object[0];
         }
         List<MRequestTransition> transitions = new Query(ctx, MRequestTransition.Table_Name, tWhere, trxName)
-                .setParameters(tParams).setOrderBy("R_Status_ID, SeqNo").list();
+                .setParameters(tParams).setClient_ID().setOrderBy("R_Status_ID, SeqNo").list();
         for (MRequestTransition t : transitions) {
             RoutingGraph.Edge e = new RoutingGraph.Edge();
             e.transitionId = t.get_ID();
@@ -107,11 +108,12 @@ public class RoutingGraphService {
                 + "t.TableName, trg.RKR_WatchColumns, trg.RKR_Condition, "
                 + "COALESCE(trg.RKR_Request_Effect_ID,0), COALESCE(trg.RKR_Request_Transition_ID,0) "
                 + "FROM RKR_Request_Trigger trg JOIN AD_Table t ON t.AD_Table_ID=trg.AD_Table_ID "
-                + "WHERE trg.IsActive='Y' ORDER BY trg.SeqNo, trg.RKR_Request_Trigger_ID";
+                + "WHERE trg.IsActive='Y' AND trg.AD_Client_ID IN (0,?) ORDER BY trg.SeqNo, trg.RKR_Request_Trigger_ID";
         PreparedStatement ps = null;
         ResultSet rs = null;
         try {
             ps = DB.prepareStatement(sql, trxName);
+            ps.setInt(1, Env.getAD_Client_ID(ctx));
             rs = ps.executeQuery();
             while (rs.next()) {
                 RoutingGraph.Trig tr = new RoutingGraph.Trig();
