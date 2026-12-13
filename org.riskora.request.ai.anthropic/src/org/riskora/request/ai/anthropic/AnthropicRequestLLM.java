@@ -46,14 +46,14 @@ public class AnthropicRequestLLM implements IRequestLLM {
         int clientId = Env.getAD_Client_ID(ctx);
         String apiKey = MSysConfig.getValue(KEY_API_KEY, "", clientId);
         if (Util.isEmpty(apiKey, true)) {
-            log.fine(KEY_API_KEY + " não configurada — escolha por IA (" + featureTag + ") desligada");
+            log.fine(KEY_API_KEY + " not configured — AI choice (" + featureTag + ") disabled");
             return null;
         }
         String model = MSysConfig.getValue(KEY_MODEL, DEFAULT_MODEL, clientId);
 
         String enhancedSystem = system + "\n\n"
-                + "IMPORTANTE: Responda APENAS com JSON válido no seguinte formato:\n" + schema
-                + "\n\nNão inclua explicações, apenas o JSON.";
+                + "IMPORTANT: Reply ONLY with valid JSON in the following format:\n" + schema
+                + "\n\nDo not include explanations, only the JSON.";
 
         ClassLoader previous = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(AnthropicRequestLLM.class.getClassLoader());
@@ -68,7 +68,7 @@ public class AnthropicRequestLLM implements IRequestLLM {
             Message message = client(apiKey.trim()).messages().create(params);
 
             if (message.stopReason().map(StopReason.REFUSAL::equals).orElse(false)) {
-                log.info("IA (" + featureTag + "): pedido recusado pelo modelo — sem decisão");
+                log.info("AI (" + featureTag + "): request refused by the model — no decision");
                 return null;
             }
             String text = message.content().stream()
@@ -78,7 +78,8 @@ public class AnthropicRequestLLM implements IRequestLLM {
             return new Reply(text, message.model().asString(),
                     message.usage().inputTokens(), message.usage().outputTokens());
         } catch (Exception ex) {
-            log.log(Level.WARNING, "Falha na IA Anthropic (" + featureTag + ") (fallback)", ex);
+            log.log(Level.WARNING, "Anthropic AI call failed (" + featureTag + ") (fallback)", ex);
+
             return null;
         } finally {
             Thread.currentThread().setContextClassLoader(previous);

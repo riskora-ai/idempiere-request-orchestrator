@@ -125,7 +125,8 @@ public class RequestTaxonomyResolver {
             while (rs.next())
                 out.add(rs.getInt(1));
         } catch (Exception ex) {
-            log.warning("RequestTaxonomyResolver.queryIds falhou: " + ex.getMessage() + " | SQL=" + sql);
+            log.warning("RequestTaxonomyResolver.queryIds failed: "
+ + ex.getMessage() + " | SQL=" + sql);
         } finally {
             DB.close(rs, ps);
         }

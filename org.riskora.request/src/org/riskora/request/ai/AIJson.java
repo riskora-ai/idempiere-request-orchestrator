@@ -17,7 +17,7 @@ public final class AIJson {
      */
     public static String sanitize(String raw) {
         if (raw == null) {
-            throw new IllegalArgumentException("Resposta IA vazia");
+            throw new IllegalArgumentException("Empty AI reply");
         }
 
         // Remove APENAS markdown fences ancorados no inicio/fim da resposta
@@ -29,7 +29,7 @@ public final class AIJson {
         sanitized = sanitized.replaceFirst("(?s)\\s*```\\s*$", "");
         sanitized = sanitized.trim();
         if (sanitized.isEmpty()) {
-            throw new IllegalArgumentException("Resposta IA vazia após sanitização");
+            throw new IllegalArgumentException("Empty AI reply after sanitizing");
         }
 
         if (sanitized.startsWith("{") && sanitized.endsWith("}")) {
@@ -42,6 +42,7 @@ public final class AIJson {
             return sanitized.substring(firstBrace, lastBrace + 1).trim();
         }
 
-        throw new IllegalArgumentException("Resposta IA não contém payload JSON válido");
+        throw new IllegalArgumentException("AI reply has no valid JSON payload");
+
     }
 }

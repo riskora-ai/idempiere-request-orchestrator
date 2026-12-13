@@ -127,7 +127,8 @@ public class RoutingGraphService {
                 g.triggers.add(tr);
             }
         } catch (Exception ex) {
-            log.warning("RoutingGraphService: falha ao ler gatilhos: " + ex.getMessage());
+            log.warning("RoutingGraphService: could not read triggers: "
+ + ex.getMessage());
         } finally {
             DB.close(rs, ps);
         }

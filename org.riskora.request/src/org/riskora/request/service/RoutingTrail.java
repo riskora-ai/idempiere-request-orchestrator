@@ -38,7 +38,8 @@ public final class RoutingTrail {
             if (next.length() > MAX) next = next.substring(0, MAX);
             r.set_ValueOfColumn(COLUMN, next);
         } catch (Exception ex) {
-            log.fine("RKR_RoutingNote indisponível (segue): " + ex.getMessage());
+            log.fine("RKR_RoutingNote unavailable (continuing): " + ex.getMessage());
+
         }
     }
 }

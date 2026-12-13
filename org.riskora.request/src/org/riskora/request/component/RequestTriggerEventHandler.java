@@ -80,13 +80,13 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             rs = ps.executeQuery();
             while (rs.next()) loaded.add(rs.getInt(1));
         } catch (Exception ex) {
-            log.warning("RequestTriggerEventHandler: falha ao carregar tabelas observadas (" + ex.getMessage() + ")");
+            log.warning("RequestTriggerEventHandler: could not load the watched tables (" + ex.getMessage() + ")");
             return null; // tenta de novo no próximo evento
         } finally {
             DB.close(rs, ps);
         }
         watchedTableIds = loaded;
-        log.info("Orquestrador: tabelas observadas por gatilho = " + loaded);
+        log.info("Orchestrator: tables watched by triggers = " + loaded);
         return loaded;
     }
 
@@ -168,7 +168,7 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             // documento salvo → ação nas solicitações vinculadas. Só AFTER_*: no BEFORE o registro
             // ainda não está gravado (e a solicitação alvo leria o estado antigo).
             if (!evt.startsWith("AFTER")) {
-                log.warning("Gatilho RUN_ACTION exige evento AFTER_*; ignorado em " + evt + " (efeito " + effectId + ")");
+                log.warning("RUN_ACTION trigger requires an AFTER_* event; ignored on " + evt + " (effect " + effectId + ")");
                 return;
             }
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).runActionFromTrigger(po, effectId);
@@ -176,14 +176,14 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             // classificação por IA: escolhe o tipo pelo conteúdo (lê as descrições dos tipos)
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).classifyRequestType(po, effectId);
         } else {
-            log.info("Gatilho: efeito " + type + " via trigger ainda não suportado. Efeito " + effectId);
+            log.info("Trigger: effect " + type + " not supported via trigger yet. Effect " + effectId);
         }
     }
 
     /** Dispara uma transição do orquestrador (origem precisa ser R_Request). */
     private void runTransition(PO po, int transitionId) {
         if (po.get_Table_ID() != MRequest.Table_ID) {
-            log.warning("Gatilho->transição exige origem R_Request; ignorado p/ tabela " + po.get_Table_ID());
+            log.warning("Trigger->transition requires an R_Request source; ignored for table " + po.get_Table_ID());
             return;
         }
         int reqId = po.get_ID();
@@ -195,7 +195,7 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             new OrchestratorEngine(po.getCtx(), po.get_TrxName())
                     .executeAction(reqId, actionCode, new ActionInput());
         } catch (Exception ex) {
-            log.warning("Gatilho->transição " + actionCode + " falhou p/ req " + reqId + ": " + ex.getMessage());
+            log.warning("Trigger->transition " + actionCode + " failed for req " + reqId + ": " + ex.getMessage());
         }
     }
 
@@ -218,7 +218,7 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
                 out.add(new Object[] { rs.getInt(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
                         rs.getString(6), rs.getString(7) });
         } catch (Exception ex) {
-            log.warning("loadTriggers falhou: " + ex.getMessage());
+            log.warning("loadTriggers failed: " + ex.getMessage());
         } finally {
             DB.close(rs, ps);
         }
@@ -236,7 +236,7 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             if (rs.next())
                 return new String[] { rs.getString(1), rs.getString(2), rs.getString(3) };
         } catch (Exception ex) {
-            log.warning("loadEffect falhou: " + ex.getMessage());
+            log.warning("loadEffect failed: " + ex.getMessage());
         } finally {
             DB.close(rs, ps);
         }
@@ -258,14 +258,15 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
                     Service.locator().locate(IRequestExpressionEvaluator.class);
             IRequestExpressionEvaluator ev = ref != null ? ref.getService() : null;
             if (ev == null) {
-                log.warning("Gatilho com condição mas sem IRequestExpressionEvaluator — não dispara: " + jexl);
+                log.warning("Trigger with a condition but no IRequestExpressionEvaluator — not fired: " + jexl);
                 return false; // fail-safe: sem avaliador, condição não é satisfeita
             }
             Map<String, Object> vars = new HashMap<>();
             vars.put("#AD_User_ID", Env.getAD_User_ID(po.getCtx()));
             return ev.evaluateBoolean(po, jexl, vars);
         } catch (Throwable ex) {
-            log.warning("Falha ao avaliar condição do gatilho: " + ex.getMessage());
+            log.warning("Could not evaluate the trigger condition: " + ex.getMessage());
+
             return false;
         }
     }

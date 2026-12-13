@@ -8,6 +8,7 @@ Service-Component: OSGI-INF/*.xml
 Bundle-Activator: org.adempiere.plugin.utils.Incremental2PackActivator
 Export-Package: org.riskora.request.ai,
  org.riskora.request.engine,
+ org.riskora.request.i18n,
  org.riskora.request.model,
  org.riskora.request.expression,
  org.riskora.request.service,

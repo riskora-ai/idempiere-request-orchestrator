@@ -44,7 +44,7 @@ public class RequestAIChooser implements IRequestAIChooser {
             + "{\n"
             + "  \"chosen_id\": 0,\n"
             + "  \"confidence\": 0.0,\n"
-            + "  \"reason\": \"1 frase curta\"\n"
+            + "  \"reason\": \"1 short sentence\"\n"
             + "}";
 
     @Override
@@ -52,19 +52,19 @@ public class RequestAIChooser implements IRequestAIChooser {
         if (options == null || options.isEmpty()) return IRequestAIChooser.Result.NONE;
         IRequestLLM llm = locateLLM();
         if (llm == null) {
-            log.fine("Sem IRequestLLM registrado — escolha por IA (" + featureTag + ") desligada");
+            log.fine("No IRequestLLM registered — AI choice (" + featureTag + ") disabled");
             return IRequestAIChooser.Result.NONE;
         }
         double minConf = minConfidence(featureTag, ctx);
 
-        String system = buildSystemPrompt(guidance);
+        String system = buildSystemPrompt(guidance, Env.getLanguage(ctx == null ? Env.getCtx() : ctx).getName());
         String user = buildUserPrompt(content, renderOptions(options));
 
         IRequestLLM.Reply resp;
         try {
             resp = llm.complete(system, user, SCHEMA, featureTag, ctx);
         } catch (Exception ex) {
-            log.log(Level.WARNING, "Falha na IA (" + featureTag + ") (fallback)", ex);
+            log.log(Level.WARNING, "AI call failed (" + featureTag + ") (fallback)", ex);
             return IRequestAIChooser.Result.NONE;
         }
         if (resp == null || Util.isEmpty(resp.content, true)) return IRequestAIChooser.Result.NONE;
@@ -75,14 +75,14 @@ public class RequestAIChooser implements IRequestAIChooser {
             double conf = jsonDouble(root, "confidence");
             String reason = jsonStr(root, "reason");
             if (pick > 0 && options.containsKey(pick) && conf >= minConf) {
-                log.info("IA (" + featureTag + "): escolheu id " + pick + " (confiança " + conf + ") — " + reason);
+                log.info("AI (" + featureTag + "): chose id " + pick + " (confidence " + conf + ") — " + reason);
                 return new IRequestAIChooser.Result(pick, conf, reason);
             }
-            log.info("IA (" + featureTag + ") sem convicção (pick=" + pick + " conf=" + conf + " < " + minConf
-                    + ") — caller usa fallback");
+            log.info("AI (" + featureTag + ") not confident (pick=" + pick + " conf=" + conf + " < " + minConf
+                    + ") — caller falls back");
             return IRequestAIChooser.Result.NONE;
         } catch (Exception ex) {
-            log.log(Level.WARNING, "Parse da resposta da IA (" + featureTag + ") falhou (fallback)", ex);
+            log.log(Level.WARNING, "Parsing the AI reply (" + featureTag + ") failed (fallback)", ex);
             return IRequestAIChooser.Result.NONE;
         }
     }
@@ -101,7 +101,7 @@ public class RequestAIChooser implements IRequestAIChooser {
             IServiceHolder<IRequestLLM> ref = Service.locator().locate(IRequestLLM.class);
             return ref != null ? ref.getService() : null;
         } catch (Throwable ex) {
-            log.warning("Falha ao localizar IRequestLLM: " + ex.getMessage());
+            log.warning("Could not locate IRequestLLM: " + ex.getMessage());
             return null;
         }
     }
@@ -114,21 +114,25 @@ public class RequestAIChooser implements IRequestAIChooser {
         return sb.toString();
     }
 
-    static String buildSystemPrompt(String guidance) {
+    /** Prompt de sistema; {@code language} = idioma do "reason" (vai pra trilha que o usuário lê). */
+    static String buildSystemPrompt(String guidance, String language) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Você escolhe SOMENTE UM id da lista de OPÇÕES que melhor atende à solicitação, ")
-          .append("conforme a orientação. Responda no schema JSON pedido (chosen_id deve ser um id da lista), ")
-          .append("em português do Brasil. Use confidence alto (perto de 1) só quando houver um claro melhor; ")
-          .append("em dúvida ou com opções equivalentes, use confidence baixo (o sistema decide por conta própria).");
+        sb.append("You choose ONLY ONE id from the list of OPTIONS that best fits the request, ")
+          .append("following the guidance. Reply in the requested JSON schema (chosen_id must be an id from the list). ")
+          .append("Use a high confidence (close to 1) only when there is a clear best option; ")
+          .append("when in doubt or with equivalent options, use a low confidence (the system decides on its own).");
+        if (!Util.isEmpty(language, true))
+            sb.append(" Write the reason in ").append(language).append('.');
         if (!Util.isEmpty(guidance, true))
-            sb.append("\n\nOrientação:\n").append(guidance.trim());
+            sb.append("\n\nGuidance:\n").append(guidance.trim());
         return sb.toString();
     }
 
     static String buildUserPrompt(String content, String roster) {
-        return "SOLICITAÇÃO:\n" + (content == null ? "" : content)
-             + "\n\nOPÇÕES (escolha um id):\n" + roster;
+        return "REQUEST:\n" + (content == null ? "" : content)
+             + "\n\nOPTIONS (choose one id):\n" + roster;
     }
+
 
     private static int jsonInt(JsonObject o, String k) {
         try { return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsInt() : 0; }

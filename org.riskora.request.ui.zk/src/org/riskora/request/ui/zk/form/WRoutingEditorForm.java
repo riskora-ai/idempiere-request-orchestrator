@@ -21,6 +21,7 @@ import org.compiere.util.DB;
 import org.compiere.util.Env;
 import org.compiere.util.Trx;
 import org.compiere.util.Util;
+import org.riskora.request.i18n.RequestMsg;
 import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.model.MRequestTransition;
 import org.riskora.request.service.RoutingGraph;
@@ -126,10 +127,10 @@ public class WRoutingEditorForm extends ADForm {
                 + "overflow-x:auto; border-bottom:1px solid #E2E8F0; background:#FFFFFF;");
         bar.appendChild(new Html("<style>.rkr-req-north .z-north-body{padding:0 !important;}</style>"));
 
-        Label title = new Label("Mapa do Fluxo");
+        Label title = new Label(RequestMsg.get("REQO_MapTitle"));
         title.setStyle("flex:none; white-space:nowrap; font-size:15px; font-weight:700; color:#0F172A; margin-right:6px;");
         bar.appendChild(title);
-        Label tl = new Label("Tipo");
+        Label tl = new Label(RequestMsg.get("REQO_MapType"));
         tl.setStyle("flex:none; font-size:12px; color:#94A3B8;");
         bar.appendChild(tl);
         typeCombo = new Combobox();
@@ -139,29 +140,29 @@ public class WRoutingEditorForm extends ADForm {
         typeCombo.addEventListener(Events.ON_SELECT, e -> onTypeSelected());
         bar.appendChild(typeCombo);
 
-        Button btnNew = new Button("+ Nova transição");
+        Button btnNew = new Button(RequestMsg.get("REQO_MapNewTransitionBtn"));
         btnNew.setStyle("flex:none; white-space:nowrap; background:#9A1AE9; color:#FFFFFF; border:none; "
                 + "border-radius:8px; padding:7px 14px; font-size:12px; font-weight:700; cursor:pointer;");
         btnNew.addEventListener(Events.ON_CLICK, e -> showNewTransitionModal());
         bar.appendChild(btnNew);
-        Button btnRefresh = new Button("↻ Atualizar");
+        Button btnRefresh = new Button(RequestMsg.get("REQO_MapRefresh"));
         btnRefresh.setStyle(btnGhost);
         btnRefresh.addEventListener(Events.ON_CLICK, e -> loadGraph());
         bar.appendChild(btnRefresh);
-        Button btnStatus = new Button("Status visíveis ▾");
+        Button btnStatus = new Button(RequestMsg.get("REQO_MapVisibleStatuses"));
         btnStatus.setStyle(btnGhost);
         btnStatus.addEventListener(Events.ON_CLICK, e -> showStatusFilter(btnStatus));
         bar.appendChild(btnStatus);
-        inactiveChk = new Checkbox("Mostrar inativas");
+        inactiveChk = new Checkbox(RequestMsg.get("REQO_MapShowInactive"));
         inactiveChk.setStyle("flex:none; white-space:nowrap; font-size:12px; color:#475569; margin-left:2px;");
         inactiveChk.addEventListener(Events.ON_CHECK, e -> { showInactive = inactiveChk.isChecked(); loadGraph(); });
         bar.appendChild(inactiveChk);
         // (zoom saiu da barra → overlay flutuante sobre o diagrama, ver buildZoomOverlay)
         Div sp = new Div(); sp.setStyle("flex:1 1 auto; min-width:8px;"); bar.appendChild(sp);
         // fallback pra janela AD (ajuste/conferência) — botão-ghost à direita, não link solto
-        Button btnAd = new Button("Abrir janela AD ↗");
+        Button btnAd = new Button(RequestMsg.get("REQO_MapOpenAdWindow"));
         btnAd.setStyle(btnGhost);
-        btnAd.setTooltiptext("Abrir a janela nativa Request Routing (conferência/ajuste avançado)");
+        btnAd.setTooltiptext(RequestMsg.get("REQO_MapOpenAdWindowTip"));
         btnAd.addEventListener(Events.ON_CLICK, e -> openAdWindow(AD_WINDOW_REQUEST_ROUTING));
         bar.appendChild(btnAd);
         north.appendChild(bar);
@@ -193,7 +194,7 @@ public class WRoutingEditorForm extends ADForm {
         east.setBorder("none");
         east.setCollapsible(true);
         east.setSplittable(true);  // arrasta a divisa diagrama ⇄ painel
-        east.setTitle("Propriedades");
+        east.setTitle(RequestMsg.get("REQO_MapProperties"));
         propsPanel = new Vlayout();
         propsPanel.setStyle("padding:14px; overflow:auto;");
         // os cards de gatilho vivem no painel East → wirar o clique aqui também
@@ -213,7 +214,7 @@ public class WRoutingEditorForm extends ADForm {
         typeCombo.getItems().clear();
         typeCategory.clear();
         // 1ª opção = GLOBAL (a conf base do Riskora é global/sem tipo) → vira o DEFAULT
-        Comboitem gl = typeCombo.appendItem("— Global (todos os tipos) —");
+        Comboitem gl = typeCombo.appendItem(RequestMsg.get("REQO_MapGlobalAllTypesItem"));
         gl.setValue(Integer.valueOf(0));
         List<org.compiere.model.PO> types = RoutingQueryService.requestTypes(Env.getAD_Client_ID(Env.getCtx()));
         for (org.compiere.model.PO t : types) {
@@ -243,7 +244,7 @@ public class WRoutingEditorForm extends ADForm {
         boolean global = currentTypeId <= 0;
         int cat = global ? globalCategoryId : typeCategory.getOrDefault(currentTypeId, globalCategoryId);
         if (cat <= 0) {
-            graphHost.appendChild(new Html("<div style='color:#94A3B8;padding:24px;'>Nenhuma categoria de status.</div>"));
+            graphHost.appendChild(new Html("<div style='color:#94A3B8;padding:24px;'>" + esc(RequestMsg.get("REQO_MapNoStatusCategory")) + "</div>"));
             return;
         }
         try {
@@ -251,8 +252,8 @@ public class WRoutingEditorForm extends ADForm {
             if (global) g.edges.removeIf(e -> e.typeId != 0); // modo Global = só transições sem tipo (R_RequestType_ID NULL)
             graph = g;
         } catch (Exception ex) {
-            log.warning("Falha ao montar o grafo: " + ex.getMessage());
-            graphHost.appendChild(new Html("<div style='color:#B91C1C;padding:24px;'>Falha ao montar o grafo.</div>"));
+            log.warning("Failed to build the graph: " + ex.getMessage());
+            graphHost.appendChild(new Html("<div style='color:#B91C1C;padding:24px;'>" + esc(RequestMsg.get("REQO_MapGraphFailed")) + "</div>"));
             return;
         }
         paintGraph();
@@ -281,14 +282,14 @@ public class WRoutingEditorForm extends ADForm {
                 + "gap:1px; background:rgba(255,255,255,0.92); border:1px solid #E2E8F0; border-radius:10px; "
                 + "box-shadow:0 2px 10px rgba(15,23,42,0.10); padding:3px;");
         ov.appendChild(new Html("<style>.rkr-zoomchip:hover{background:#F1F5F9;}</style>"));
-        ov.appendChild(zoomChip("−", "Diminuir zoom", () -> zoomBy(-0.2)));
+        ov.appendChild(zoomChip("−", RequestMsg.get("REQO_MapZoomOut"), () -> zoomBy(-0.2)));
         zoomLabel = new Label("100%");
         zoomLabel.setStyle("min-width:46px; text-align:center; font-size:12px; font-weight:700; color:#475569; "
                 + "cursor:pointer; user-select:none;");
-        zoomLabel.setTooltiptext("Restaurar zoom 100%");
+        zoomLabel.setTooltiptext(RequestMsg.get("REQO_MapZoomReset"));
         zoomLabel.addEventListener(Events.ON_CLICK, e -> { zoom = 1.0; paintGraph(); });
         ov.appendChild(zoomLabel);
-        ov.appendChild(zoomChip("+", "Aumentar zoom", () -> zoomBy(0.2)));
+        ov.appendChild(zoomChip("+", RequestMsg.get("REQO_MapZoomIn"), () -> zoomBy(0.2)));
         return ov;
     }
 
@@ -309,7 +310,7 @@ public class WRoutingEditorForm extends ADForm {
         if (graph == null) return;
         org.zkoss.zul.Menupopup pop = new org.zkoss.zul.Menupopup();
         // "Todos" — reexibe tudo de uma vez (limpa o filtro)
-        org.zkoss.zul.Menuitem all = new org.zkoss.zul.Menuitem("Todos");
+        org.zkoss.zul.Menuitem all = new org.zkoss.zul.Menuitem(RequestMsg.get("REQO_MapAll"));
         all.setCheckmark(true);
         all.setAutocheck(true);
         all.setChecked(hiddenStatus.isEmpty());
@@ -337,8 +338,8 @@ public class WRoutingEditorForm extends ADForm {
         try {
             org.adempiere.webui.session.SessionManager.getAppDesktop().openWindow(adWindowId, w -> { });
         } catch (Exception ex) {
-            log.warning("openAdWindow falhou: " + ex.getMessage());
-            Clients.showNotification("Não foi possível abrir a janela AD.", "error", null, null, 3000);
+            log.warning("openAdWindow failed: " + ex.getMessage());
+            Clients.showNotification(RequestMsg.get("REQO_MapOpenAdWindowFailed"), "error", null, null, 3000);
         }
     }
 
@@ -351,36 +352,36 @@ public class WRoutingEditorForm extends ADForm {
     private void showNewTransitionModal(int preFrom, int preTo) {
         if (graph == null || graph.nodes.isEmpty()) return;
         Window dlg = new Window();
-        dlg.setTitle("Nova transição");
+        dlg.setTitle(RequestMsg.get("REQO_MapNewTransition"));
         dlg.setWidth("420px");
         dlg.setClosable(true);
         dlg.setBorder("normal");
         Vlayout body = new Vlayout();
         body.setStyle("padding:16px; gap:2px;");
         body.appendChild(new Html("<div style='font-size:11px;color:#64748B;background:#F8FAFC;border:1px solid #E2E8F0;"
-                + "border-radius:6px;padding:6px 9px;margin-bottom:6px;'>Escopo: <b style='color:#0F172A;'>"
-                + esc(currentTypeId > 0 ? requestTypeName(currentTypeId) : "Global (todos os tipos)")
+                + "border-radius:6px;padding:6px 9px;margin-bottom:6px;'>" + esc(RequestMsg.get("REQO_MapScope")) + ": <b style='color:#0F172A;'>"
+                + esc(currentTypeId > 0 ? requestTypeName(currentTypeId) : RequestMsg.get("REQO_MapGlobalAllTypes"))
                 + "</b></div>"));
         Combobox fromCb = statusCombo();
         selectComboId(fromCb, preFrom);
         Textbox nameTb = new Textbox();
         nameTb.setWidth("100%");
-        nameTb.setPlaceholder("Ação (ex.: Aprovar)");
+        nameTb.setPlaceholder(RequestMsg.get("REQO_MapActionPlaceholder"));
         Combobox toCb = statusCombo();
         selectComboId(toCb, preTo);
         if (preFrom > 0 && preTo > 0) nameTb.setFocus(true);
-        body.appendChild(fieldLabel("De (status)"));
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapFromStatus")));
         body.appendChild(fromCb);
-        body.appendChild(fieldLabel("Ação"));
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapAction")));
         body.appendChild(nameTb);
-        body.appendChild(fieldLabel("Para (status)"));
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapToStatus")));
         body.appendChild(toCb);
         Hlayout btns = new Hlayout();
         btns.setStyle("margin-top:16px; gap:8px;");
-        Button cancel = new Button("Cancelar");
+        Button cancel = new Button(RequestMsg.get("REQO_MapCancel"));
         cancel.setStyle("background:#fff;color:#475569;border:1px solid #CBD5E1;border-radius:6px;padding:6px 14px;cursor:pointer;");
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
-        Button create = new Button("Criar");
+        Button create = new Button(RequestMsg.get("REQO_MapCreate"));
         create.setStyle("background:#9A1AE9;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer;");
         create.addEventListener(Events.ON_CLICK, e -> {
             createTransition(comboVal(fromCb), nameTb.getValue(), comboVal(toCb));
@@ -446,7 +447,7 @@ public class WRoutingEditorForm extends ADForm {
     /** Cria a transição (do status, ação, tipo em vista) + um efeito SET_STATUS pro destino. */
     private void createTransition(int fromStatus, String name, int toStatus) {
         if (fromStatus <= 0 || toStatus <= 0 || Util.isEmpty(name, true)) {
-            Clients.showNotification("Preencha De, Ação e Para.", "warning", null, null, 2500);
+            Clients.showNotification(RequestMsg.get("REQO_MapFillFromActionTo"), "warning", null, null, 2500);
             return;
         }
         final String nm = name.trim();
@@ -475,10 +476,10 @@ public class WRoutingEditorForm extends ADForm {
                 ef.saveEx();
             });
             loadGraph();
-            Clients.showNotification("Transição criada.", "info", null, null, 2000);
+            Clients.showNotification(RequestMsg.get("REQO_MapTransitionCreated"), "info", null, null, 2000);
         } catch (Exception ex) {
-            log.warning("createTransition falhou: " + ex.getMessage());
-            Clients.showNotification("Falha ao criar: " + ex.getMessage(), "error", null, null, 3500);
+            log.warning("createTransition failed: " + ex.getMessage());
+            Clients.showNotification(RequestMsg.get("REQO_MapCreateFailed", ex.getMessage()), "error", null, null, 3500);
         }
     }
 
@@ -521,7 +522,7 @@ public class WRoutingEditorForm extends ADForm {
             if (e.toStatus == 0 || e.toStatus == e.fromStatus) {
                 // transição que não muda status: badge de auto-laço no nó
                 int cx = fx + NW / 2;
-                sb.append(arcSelf(cx, color, esc(nz(e.label)) + (markGlobal ? " ·global" : ""), e.transitionId, e.active));
+                sb.append(arcSelf(cx, color, esc(nz(e.label)) + (markGlobal ? " ·" + RequestMsg.get("REQO_MapGlobalMark") : ""), e.transitionId, e.active));
                 continue;
             }
             if (tx == null) continue; // destino oculto/fora da categoria → não desenha
@@ -530,7 +531,7 @@ public class WRoutingEditorForm extends ADForm {
             int level = (forward ? fAbove++ : fBelow++) % 6;
             int lift = 48 + 30 * level + 10 * Math.max(0, span - 1); // arcos mais longos sobem mais
             sb.append(arc(fx + NW / 2, tx + NW / 2, forward, lift, color,
-                    esc(actionLabel(e)) + (markGlobal ? " ·global" : ""), e.transitionId, e.active));
+                    esc(actionLabel(e)) + (markGlobal ? " ·" + RequestMsg.get("REQO_MapGlobalMark") : ""), e.transitionId, e.active));
         }
 
         // nós (por cima das arestas) — data-node/cx/cy habilitam o drag nó→nó
@@ -610,8 +611,8 @@ public class WRoutingEditorForm extends ADForm {
 
     private void renderDefaultProps() {
         propsPanel.getChildren().clear();
-        propsPanel.appendChild(hint("Clique numa seta pra ver os efeitos da transição."));
-        propsPanel.appendChild(sectionTitle("Gatilhos (" + (graph != null ? graph.triggers.size() : 0) + ")"));
+        propsPanel.appendChild(hint(RequestMsg.get("REQO_MapClickArrowHint")));
+        propsPanel.appendChild(sectionTitle(RequestMsg.get("REQO_MapTriggersCount", (graph != null ? graph.triggers.size() : 0))));
         if (graph != null) for (RoutingGraph.Trig t : graph.triggers) {
             Html h = new Html("<div data-trigger='" + t.id + "' style='cursor:pointer;border:1px solid #E2E8F0;"
                     + "border-radius:8px;padding:8px 10px;margin-bottom:6px;background:#fff;'>"
@@ -620,12 +621,12 @@ public class WRoutingEditorForm extends ADForm {
                     + esc(nz(t.tableName)) + "</div></div>");
             propsPanel.appendChild(h);
         }
-        propsPanel.appendChild(editBtn("+ Novo gatilho", "#fff", "#0E7490", "#A5F3FC", e -> showTriggerModal(0)));
+        propsPanel.appendChild(editBtn(RequestMsg.get("REQO_MapNewTriggerBtn"), "#fff", "#0E7490", "#A5F3FC", e -> showTriggerModal(0)));
     }
 
     /** link "← Visão geral" no topo do painel de detalhe → volta pra lista de gatilhos. */
     private void addBackLink() {
-        Label back = new Label("← Visão geral");
+        Label back = new Label(RequestMsg.get("REQO_MapOverview"));
         back.setStyle("font-size:11px; font-weight:700; color:#9A1AE9; cursor:pointer; margin-bottom:8px;");
         back.addEventListener(Events.ON_CLICK, e -> renderDefaultProps());
         propsPanel.appendChild(back);
@@ -643,14 +644,14 @@ public class WRoutingEditorForm extends ADForm {
         if (!edge.active)
             propsPanel.appendChild(new Html("<div style='display:inline-block;font-size:10px;font-weight:800;"
                     + "color:#64748B;background:#F1F5F9;border:1px solid #E2E8F0;border-radius:999px;"
-                    + "padding:1px 8px;margin-bottom:6px;'>INATIVA</div>"));
-        propsPanel.appendChild(kv("Código", nz(edge.action)));
-        propsPanel.appendChild(kv("Escopo", edge.typeId > 0 ? requestTypeName(edge.typeId) : "Global (todos os tipos)"));
-        if (edge.toStatus > 0) propsPanel.appendChild(kv("Destino", statusName(edge.toStatus)));
-        if (!Util.isEmpty(edge.confirmPrompt, true)) propsPanel.appendChild(kv("Confirmação", edge.confirmPrompt));
-        if (!Util.isEmpty(edge.availableLogic, true)) propsPanel.appendChild(kv("Disponível quando", edge.availableLogic));
-        propsPanel.appendChild(sectionTitle("Efeitos (" + edge.effects.size() + ")"));
-        if (edge.effects.isEmpty()) propsPanel.appendChild(hint("Sem efeitos."));
+                    + "padding:1px 8px;margin-bottom:6px;'>" + esc(RequestMsg.get("REQO_MapInactive")) + "</div>"));
+        propsPanel.appendChild(kv(RequestMsg.get("REQO_MapCode"), nz(edge.action)));
+        propsPanel.appendChild(kv(RequestMsg.get("REQO_MapScope"), edge.typeId > 0 ? requestTypeName(edge.typeId) : RequestMsg.get("REQO_MapGlobalAllTypes")));
+        if (edge.toStatus > 0) propsPanel.appendChild(kv(RequestMsg.get("REQO_MapTarget"), statusName(edge.toStatus)));
+        if (!Util.isEmpty(edge.confirmPrompt, true)) propsPanel.appendChild(kv(RequestMsg.get("REQO_MapConfirmation"), edge.confirmPrompt));
+        if (!Util.isEmpty(edge.availableLogic, true)) propsPanel.appendChild(kv(RequestMsg.get("REQO_MapAvailableWhen"), edge.availableLogic));
+        propsPanel.appendChild(sectionTitle(RequestMsg.get("REQO_MapEffectsCount", edge.effects.size())));
+        if (edge.effects.isEmpty()) propsPanel.appendChild(hint(RequestMsg.get("REQO_MapNoEffects")));
         for (RoutingGraph.Eff ef : edge.effects) {
             final int efId = ef.id;
             final String efType = nz(ef.type);
@@ -662,35 +663,35 @@ public class WRoutingEditorForm extends ADForm {
             d.append("<div style='font-size:12px;font-weight:700;color:#0F172A;'>").append(esc(efType));
             if (!Util.isEmpty(ef.scope, true)) d.append(" <span style='font-weight:600;color:#94A3B8;'>· ").append(esc(ef.scope)).append("</span>");
             d.append("</div>");
-            if (ef.targetStatus > 0) d.append(detail("→ status", statusName(ef.targetStatus)));
-            if (ef.targetTableId > 0) d.append(detail("→ tabela", tableName(ef.targetTableId) + (Util.isEmpty(ef.linkMode, true) ? "" : " · " + ef.linkMode)));
+            if (ef.targetStatus > 0) d.append(detail(RequestMsg.get("REQO_MapDetailStatus"), statusName(ef.targetStatus)));
+            if (ef.targetTableId > 0) d.append(detail(RequestMsg.get("REQO_MapDetailTable"), tableName(ef.targetTableId) + (Util.isEmpty(ef.linkMode, true) ? "" : " · " + ef.linkMode)));
             if (ef.type != null && (ef.type.startsWith("CREATE") || ef.type.startsWith("UPDATE"))) {
                 int nMap = RoutingQueryService.fieldMapCount(ef.id);
-                if (nMap > 0) d.append(detail("campos", nMap + " mapeado" + (nMap == 1 ? "" : "s")));
+                if (nMap > 0) d.append(detail(RequestMsg.get("REQO_MapDetailFields"), RequestMsg.get("REQO_MapFieldsMapped", nMap)));
             }
-            if (!Util.isEmpty(ef.validateRule, true)) d.append(detail("regra", ef.validateRule));
-            if (!Util.isEmpty(ef.message, true)) d.append(detail("msg", ef.message));
+            if (!Util.isEmpty(ef.validateRule, true)) d.append(detail(RequestMsg.get("REQO_MapDetailRule"), ef.validateRule));
+            if (!Util.isEmpty(ef.message, true)) d.append(detail(RequestMsg.get("REQO_MapDetailMsg"), ef.message));
             d.append("</div>");
             card.appendChild(new Html(d.toString()));
             Hlayout efActions = new Hlayout();
             efActions.setStyle("gap:12px; padding:3px 10px; background:#F8FAFC; border-radius:0 0 4px 4px; border-left:3px solid " + effTypeColor(ef.type) + ";");
-            efActions.appendChild(linkLabel("editar", "#9A1AE9", e -> showEffectModal(transitionId, efId)));
-            efActions.appendChild(linkLabel("remover", "#B91C1C", e -> confirmDeleteEffect(efId, efType)));
+            efActions.appendChild(linkLabel(RequestMsg.get("REQO_MapEditLink"), "#9A1AE9", e -> showEffectModal(transitionId, efId)));
+            efActions.appendChild(linkLabel(RequestMsg.get("REQO_MapRemoveLink"), "#B91C1C", e -> confirmDeleteEffect(efId, efType)));
             card.appendChild(efActions);
             propsPanel.appendChild(card);
         }
-        propsPanel.appendChild(editBtn("+ Efeito", "#fff", "#0E7490", "#A5F3FC",
+        propsPanel.appendChild(editBtn(RequestMsg.get("REQO_MapAddEffect"), "#fff", "#0E7490", "#A5F3FC",
                 e -> showEffectModal(transitionId, 0)));
 
         // --- ações da transição (Fase 2) ---
-        propsPanel.appendChild(sectionTitle("Transição"));
+        propsPanel.appendChild(sectionTitle(RequestMsg.get("REQO_MapTransition")));
         Hlayout actions = new Hlayout();
         actions.setStyle("gap:6px; flex-wrap:wrap; margin-top:2px;");
-        actions.appendChild(editBtn("Editar destino", "#9A1AE9", "#fff", "#9A1AE9",
+        actions.appendChild(editBtn(RequestMsg.get("REQO_MapEditTarget"), "#9A1AE9", "#fff", "#9A1AE9",
                 e -> showEditTargetModal(fedge)));
-        actions.appendChild(editBtn(fedge.active ? "Desativar" : "Ativar", "#fff", "#475569", "#CBD5E1",
+        actions.appendChild(editBtn(fedge.active ? RequestMsg.get("REQO_MapDeactivate") : RequestMsg.get("REQO_MapActivate"), "#fff", "#475569", "#CBD5E1",
                 e -> toggleTransition(fedge.transitionId, !fedge.active)));
-        actions.appendChild(editBtn("Remover", "#fff", "#B91C1C", "#FCA5A5",
+        actions.appendChild(editBtn(RequestMsg.get("REQO_MapRemove"), "#fff", "#B91C1C", "#FCA5A5",
                 e -> confirmDeleteTransition(fedge)));
         propsPanel.appendChild(actions);
     }
@@ -718,7 +719,7 @@ public class WRoutingEditorForm extends ADForm {
     private void showEditTargetModal(RoutingGraph.Edge edge) {
         if (graph == null || graph.nodes.isEmpty()) return;
         Window dlg = new Window();
-        dlg.setTitle("Editar destino — " + nz(actionLabel(edge)));
+        dlg.setTitle(RequestMsg.get("REQO_MapEditTargetTitle", nz(actionLabel(edge))));
         dlg.setWidth("420px");
         dlg.setClosable(true);
         dlg.setBorder("normal");
@@ -730,14 +731,14 @@ public class WRoutingEditorForm extends ADForm {
             Comboitem ci = (Comboitem) o;
             if (ci.getValue() != null && ((Integer) ci.getValue()).intValue() == edge.toStatus) { toCb.setSelectedItem(ci); break; }
         }
-        body.appendChild(fieldLabel("Novo destino (status)"));
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapNewTarget")));
         body.appendChild(toCb);
         Hlayout btns = new Hlayout();
         btns.setStyle("gap:8px; margin-top:14px;");
-        Button cancel = new Button("Cancelar");
+        Button cancel = new Button(RequestMsg.get("REQO_MapCancel"));
         cancel.setStyle("background:#fff;color:#475569;border:1px solid #CBD5E1;border-radius:6px;padding:6px 12px;cursor:pointer;");
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
-        Button save = new Button("Salvar");
+        Button save = new Button(RequestMsg.get("REQO_MapSave"));
         save.setStyle("background:#9A1AE9;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;");
         save.addEventListener(Events.ON_CLICK, e -> { retargetTransition(edge, comboVal(toCb)); dlg.detach(); });
         btns.appendChild(cancel);
@@ -751,7 +752,7 @@ public class WRoutingEditorForm extends ADForm {
     /** Troca o status-alvo do SET_STATUS (cria o efeito se não existir). */
     private void retargetTransition(RoutingGraph.Edge edge, int newStatus) {
         if (edge == null || newStatus <= 0) {
-            Clients.showNotification("Escolha o destino.", "warning", null, null, 2500);
+            Clients.showNotification(RequestMsg.get("REQO_MapChooseTarget"), "warning", null, null, 2500);
             return;
         }
         int effId = 0;
@@ -774,10 +775,10 @@ public class WRoutingEditorForm extends ADForm {
                 ef.saveEx();
             });
             loadGraph();
-            Clients.showNotification("Destino atualizado.", "info", null, null, 2000);
+            Clients.showNotification(RequestMsg.get("REQO_MapTargetUpdated"), "info", null, null, 2000);
         } catch (Exception ex) {
-            log.warning("retargetTransition falhou: " + ex.getMessage());
-            Clients.showNotification("Falha ao editar destino: " + ex.getMessage(), "error", null, null, 3500);
+            log.warning("retargetTransition failed: " + ex.getMessage());
+            Clients.showNotification(RequestMsg.get("REQO_MapEditTargetFailed", ex.getMessage()), "error", null, null, 3500);
         }
     }
 
@@ -792,17 +793,17 @@ public class WRoutingEditorForm extends ADForm {
             });
             if (!active && !showInactive) { showInactive = true; inactiveChk.setChecked(true); } // não some ao desativar
             loadGraph();
-            Clients.showNotification(active ? "Transição ativada." : "Transição desativada.", "info", null, null, 2000);
+            Clients.showNotification(active ? RequestMsg.get("REQO_MapTransitionActivated") : RequestMsg.get("REQO_MapTransitionDeactivated"), "info", null, null, 2000);
         } catch (Exception ex) {
-            log.warning("toggleTransition falhou: " + ex.getMessage());
-            Clients.showNotification("Falha ao alternar: " + ex.getMessage(), "error", null, null, 3500);
+            log.warning("toggleTransition failed: " + ex.getMessage());
+            Clients.showNotification(RequestMsg.get("REQO_MapToggleFailed", ex.getMessage()), "error", null, null, 3500);
         }
     }
 
     private void confirmDeleteTransition(RoutingGraph.Edge edge) {
         if (edge == null) return;
-        Messagebox.show("Remover a transição \"" + nz(actionLabel(edge)) + "\" e seus efeitos? Esta ação não pode ser desfeita.",
-                "Remover transição", Messagebox.OK | Messagebox.CANCEL, Messagebox.QUESTION,
+        Messagebox.show(RequestMsg.get("REQO_MapRemoveTransitionConfirm", nz(actionLabel(edge))),
+                RequestMsg.get("REQO_MapRemoveTransition"), Messagebox.OK | Messagebox.CANCEL, Messagebox.QUESTION,
                 e -> { if (Messagebox.ON_OK.equals(e.getName())) deleteTransition(edge.transitionId); });
     }
 
@@ -822,10 +823,10 @@ public class WRoutingEditorForm extends ADForm {
             });
             renderDefaultProps();
             loadGraph();
-            Clients.showNotification("Transição removida.", "info", null, null, 2000);
+            Clients.showNotification(RequestMsg.get("REQO_MapTransitionRemoved"), "info", null, null, 2000);
         } catch (Exception ex) {
-            log.warning("deleteTransition falhou: " + ex.getMessage());
-            Clients.showNotification("Falha ao remover: " + ex.getMessage(), "error", null, null, 3500);
+            log.warning("deleteTransition failed: " + ex.getMessage());
+            Clients.showNotification(RequestMsg.get("REQO_MapRemoveFailed", ex.getMessage()), "error", null, null, 3500);
         }
     }
 
@@ -838,29 +839,29 @@ public class WRoutingEditorForm extends ADForm {
         propsPanel.getChildren().clear();
         addBackLink();
         propsPanel.appendChild(sectionTitle(nz(t.name)));
-        propsPanel.appendChild(kv("Evento", eventLabel(t.event)));
-        propsPanel.appendChild(kv("Tabela", nz(t.tableName)));
-        if (!Util.isEmpty(t.watchColumns, true)) propsPanel.appendChild(kv("Observa colunas", t.watchColumns));
-        if (!Util.isEmpty(t.condition, true)) propsPanel.appendChild(kv("Condição", t.condition));
-        propsPanel.appendChild(kv("Dispara", t.effectId > 0 ? "Efeito" : (t.transitionId > 0 ? "Transição" : "—")));
+        propsPanel.appendChild(kv(RequestMsg.get("REQO_MapEvent"), eventLabel(t.event)));
+        propsPanel.appendChild(kv(RequestMsg.get("REQO_MapTable"), nz(t.tableName)));
+        if (!Util.isEmpty(t.watchColumns, true)) propsPanel.appendChild(kv(RequestMsg.get("REQO_MapWatchesColumns"), t.watchColumns));
+        if (!Util.isEmpty(t.condition, true)) propsPanel.appendChild(kv(RequestMsg.get("REQO_MapCondition"), t.condition));
+        propsPanel.appendChild(kv(RequestMsg.get("REQO_MapFires"), t.effectId > 0 ? RequestMsg.get("REQO_MapEffect") : (t.transitionId > 0 ? RequestMsg.get("REQO_MapTransition") : "—")));
         // ações de edição — Div flex-wrap (Hlayout não quebra linha; no East de 360px os 3 botões
         // estouravam e o "Remover" ficava clipado/fora da área clicável)
-        propsPanel.appendChild(sectionTitle("Editar"));
+        propsPanel.appendChild(sectionTitle(RequestMsg.get("REQO_MapEdit")));
         Div acts = new Div();
         acts.setStyle("display:flex; flex-wrap:wrap; gap:6px; margin-top:2px;");
-        acts.appendChild(editBtn("Editar gatilho", "#9A1AE9", "#fff", "#9A1AE9", e -> showTriggerModal(ft.id)));
+        acts.appendChild(editBtn(RequestMsg.get("REQO_MapEditTrigger"), "#9A1AE9", "#fff", "#9A1AE9", e -> showTriggerModal(ft.id)));
         if (ft.effectId > 0)
-            acts.appendChild(editBtn("Editar efeito disparado", "#fff", "#0E7490", "#A5F3FC",
+            acts.appendChild(editBtn(RequestMsg.get("REQO_MapEditFiredEffect"), "#fff", "#0E7490", "#A5F3FC",
                     e -> showEffectModal(0, ft.effectId, ft.id)));
-        acts.appendChild(editBtn("Remover", "#fff", "#B91C1C", "#FCA5A5", e -> confirmDeleteTrigger(ft)));
+        acts.appendChild(editBtn(RequestMsg.get("REQO_MapRemove"), "#fff", "#B91C1C", "#FCA5A5", e -> confirmDeleteTrigger(ft)));
         propsPanel.appendChild(acts);
     }
 
     private String eventLabel(String evt) {
-        if ("BEFORE_NEW".equals(evt)) return "Antes de criar";
-        if ("AFTER_NEW".equals(evt)) return "Após criar";
-        if ("BEFORE_CHANGE".equals(evt)) return "Antes de alterar";
-        if ("AFTER_CHANGE".equals(evt)) return "Após alterar";
+        if ("BEFORE_NEW".equals(evt)) return RequestMsg.get("REQO_MapEventBeforeNew");
+        if ("AFTER_NEW".equals(evt)) return RequestMsg.get("REQO_MapEventAfterNew");
+        if ("BEFORE_CHANGE".equals(evt)) return RequestMsg.get("REQO_MapEventBeforeChange");
+        if ("AFTER_CHANGE".equals(evt)) return RequestMsg.get("REQO_MapEventAfterChange");
         return nz(evt);
     }
 
@@ -880,37 +881,37 @@ public class WRoutingEditorForm extends ADForm {
             }
         }
         Window dlg = new Window();
-        dlg.setTitle(triggerId > 0 ? "Editar gatilho" : "Novo gatilho");
+        dlg.setTitle(triggerId > 0 ? RequestMsg.get("REQO_MapEditTrigger") : RequestMsg.get("REQO_MapNewTrigger"));
         dlg.setWidth("460px");
         dlg.setClosable(true);
         dlg.setBorder("normal");
         Vlayout body = new Vlayout();
         body.setStyle("padding:16px; gap:2px; max-height:74vh; overflow:auto;");
-        body.appendChild(fieldLabel("Nome"));
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapName")));
         Textbox nameTb = new Textbox(); nameTb.setWidth("100%"); nameTb.setValue(curName);
         body.appendChild(nameTb);
-        body.appendChild(fieldLabel("Evento"));
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapEvent")));
         Combobox evCb = enumCombo("RKR_TriggerEvent", curEvent);
         body.appendChild(evCb);
-        body.appendChild(fieldLabel("Tabela observada"));
-        final WEditor tblEd = createLookupEditor("AD_Table_ID", "Tabela observada");
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapWatchedTable")));
+        final WEditor tblEd = createLookupEditor("AD_Table_ID", RequestMsg.get("REQO_MapWatchedTable"));
         try { tblEd.setValue(Integer.valueOf(curTable > 0 ? curTable : 417)); } catch (Exception ignored) {}
         body.appendChild(tblEd.getComponent());
-        body.appendChild(fieldLabel("Observa colunas (CSV — só p/ *_CHANGE)"));
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapWatchColumnsLabel")));
         Textbox watchTb = new Textbox(); watchTb.setWidth("100%"); watchTb.setValue(curWatch);
-        watchTb.setPlaceholder("ex.: Priority,R_Status_ID");
+        watchTb.setPlaceholder(RequestMsg.get("REQO_MapWatchColumnsPlaceholder"));
         body.appendChild(watchTb);
-        body.appendChild(fieldLabel("Condição (JEXL; vazio = sempre)"));
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapConditionLabel")));
         Textbox condTb = new Textbox(); condTb.setWidth("100%"); condTb.setMultiline(true); condTb.setRows(3);
         condTb.setValue(curCond);
         body.appendChild(condTb);
         if (triggerId <= 0)
-            body.appendChild(hint("Ao criar, nasce com um efeito VALIDATE placeholder — configure a ação em \"Editar efeito disparado\"."));
+            body.appendChild(hint(RequestMsg.get("REQO_MapNewTriggerHint")));
         Hlayout btns = new Hlayout();
         btns.setStyle("gap:8px; margin-top:14px;");
-        Button cancel = new Button("Cancelar"); cancel.setStyle(SECONDARY_BTN);
+        Button cancel = new Button(RequestMsg.get("REQO_MapCancel")); cancel.setStyle(SECONDARY_BTN);
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
-        Button save = new Button("Salvar"); save.setStyle(PRIMARY_BTN);
+        Button save = new Button(RequestMsg.get("REQO_MapSave")); save.setStyle(PRIMARY_BTN);
         final int ftid = triggerId;
         save.addEventListener(Events.ON_CLICK, e -> {
             Object tv = tblEd.getValue();
@@ -928,12 +929,12 @@ public class WRoutingEditorForm extends ADForm {
 
     private boolean saveTrigger(int triggerId, String name, String event, String tableName, String watch, String condition) {
         if (Util.isEmpty(name, true) || Util.isEmpty(event, true)) {
-            Clients.showNotification("Preencha Nome e Evento.", "warning", null, null, 2500);
+            Clients.showNotification(RequestMsg.get("REQO_MapFillNameEvent"), "warning", null, null, 2500);
             return false;
         }
         final int tableId = resolveTableId(tableName);
         if (tableId <= 0) {
-            Clients.showNotification("Tabela não encontrada: " + nz(tableName), "warning", null, null, 3000);
+            Clients.showNotification(RequestMsg.get("REQO_MapTableNotFound", nz(tableName)), "warning", null, null, 3000);
             return false;
         }
         final String nm = name.trim(), ev = event, w = Util.isEmpty(watch, true) ? null : watch.trim(),
@@ -956,7 +957,7 @@ public class WRoutingEditorForm extends ADForm {
                     ef.setAD_Org_ID(0);
                     ef.set_ValueOfColumn("RKR_Request_Transition_ID", null);
                     ef.setRKR_EffectType("VALIDATE");
-                    ef.setName("Ação de " + nm);
+                    ef.setName(RequestMsg.get("REQO_MapTriggerEffectName", nm));
                     ef.setSeqNo(10);
                     ef.saveEx();
                     tr.set_ValueOfColumn("RKR_Request_Effect_ID", Integer.valueOf(ef.get_ID()));
@@ -966,17 +967,17 @@ public class WRoutingEditorForm extends ADForm {
             });
             loadGraph();
             showTrigger(newTrigId[0]);
-            Clients.showNotification("Gatilho salvo.", "info", null, null, 2000);
+            Clients.showNotification(RequestMsg.get("REQO_MapTriggerSaved"), "info", null, null, 2000);
             return true;
         } catch (Exception ex) {
-            log.warning("saveTrigger falhou: " + ex.getMessage());
-            Clients.showNotification("Falha ao salvar gatilho: " + ex.getMessage(), "error", null, null, 3800);
+            log.warning("saveTrigger failed: " + ex.getMessage());
+            Clients.showNotification(RequestMsg.get("REQO_MapSaveTriggerFailed", ex.getMessage()), "error", null, null, 3800);
             return false;
         }
     }
 
     private void confirmDeleteTrigger(RoutingGraph.Trig t) {
-        Messagebox.show("Remover o gatilho \"" + nz(t.name) + "\" e o efeito que ele dispara?", "Remover gatilho",
+        Messagebox.show(RequestMsg.get("REQO_MapRemoveTriggerConfirm", nz(t.name)), RequestMsg.get("REQO_MapRemoveTrigger"),
                 Messagebox.OK | Messagebox.CANCEL, Messagebox.QUESTION,
                 e -> { if (Messagebox.ON_OK.equals(e.getName())) deleteTrigger(t.id, t.effectId); });
     }
@@ -993,10 +994,10 @@ public class WRoutingEditorForm extends ADForm {
             });
             loadGraph();
             renderDefaultProps();
-            Clients.showNotification("Gatilho removido.", "info", null, null, 2000);
+            Clients.showNotification(RequestMsg.get("REQO_MapTriggerRemoved"), "info", null, null, 2000);
         } catch (Exception ex) {
-            log.warning("deleteTrigger falhou: " + ex.getMessage());
-            Clients.showNotification("Falha ao remover gatilho: " + ex.getMessage(), "error", null, null, 3500);
+            log.warning("deleteTrigger failed: " + ex.getMessage());
+            Clients.showNotification(RequestMsg.get("REQO_MapRemoveTriggerFailed", ex.getMessage()), "error", null, null, 3500);
         }
     }
 
@@ -1030,18 +1031,18 @@ public class WRoutingEditorForm extends ADForm {
             }
         }
         Window dlg = new Window();
-        dlg.setTitle(effectId > 0 ? "Editar efeito" : "Novo efeito");
+        dlg.setTitle(effectId > 0 ? RequestMsg.get("REQO_MapEditEffect") : RequestMsg.get("REQO_MapNewEffect"));
         dlg.setWidth("470px");
         dlg.setClosable(true);
         dlg.setBorder("normal");
         Vlayout body = new Vlayout();
         body.setStyle("padding:16px; gap:2px; max-height:74vh; overflow:auto;");
-        body.appendChild(fieldLabel("Nome (opcional)"));
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapNameOptional")));
         Textbox nameTb = new Textbox();
         nameTb.setWidth("100%");
         nameTb.setValue(curName);
         body.appendChild(nameTb);
-        body.appendChild(fieldLabel("Tipo"));
+        body.appendChild(fieldLabel(RequestMsg.get("REQO_MapType")));
         Combobox typeCb = enumCombo("RKR_EffectType", curType);
         body.appendChild(typeCb);
         Div fieldsBox = new Div();
@@ -1052,10 +1053,10 @@ public class WRoutingEditorForm extends ADForm {
         typeCb.addEventListener(Events.ON_SELECT, e -> buildEffectFields(comboCode(typeCb), fieldsBox, fw, cur, effectId));
         Hlayout btns = new Hlayout();
         btns.setStyle("gap:8px; margin-top:14px;");
-        Button cancel = new Button("Cancelar");
+        Button cancel = new Button(RequestMsg.get("REQO_MapCancel"));
         cancel.setStyle(SECONDARY_BTN);
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
-        Button save = new Button("Salvar");
+        Button save = new Button(RequestMsg.get("REQO_MapSave"));
         save.setStyle(PRIMARY_BTN);
         save.addEventListener(Events.ON_CLICK, e -> {
             if (saveEffect(transitionId, effectId, triggerId, comboCode(typeCb), nameTb.getValue(), fw)) dlg.detach();
@@ -1074,57 +1075,54 @@ public class WRoutingEditorForm extends ADForm {
         fw.clear();
         effectMapBox = null; // só CREATE_RECORD/UPDATE_RECORD reabilitam
         if ("SET_STATUS".equals(type)) {
-            addEnum(box, fw, "RKR_TargetScope", "Escopo", cur, "CURRENT");
-            addStatus(box, fw, "R_Status_ID", "Status alvo", cur);
+            addEnum(box, fw, "RKR_TargetScope", RequestMsg.get("REQO_MapScope"), cur, "CURRENT");
+            addStatus(box, fw, "R_Status_ID", RequestMsg.get("REQO_MapTargetStatus"), cur);
         } else if ("REASSIGN".equals(type)) {
-            addEnum(box, fw, "RKR_RoutingMode", "Modo de roteamento", cur, "FIXED");
-            addRole(box, fw, "AD_Role_ID", "Papel alvo (modo fixo)", cur);
-            addArea(box, fw, "RKR_Message", "Mensagem (opcional)", cur);
+            addEnum(box, fw, "RKR_RoutingMode", RequestMsg.get("REQO_MapRoutingMode"), cur, "FIXED");
+            addRole(box, fw, "AD_Role_ID", RequestMsg.get("REQO_MapTargetRole"), cur);
+            addArea(box, fw, "RKR_Message", RequestMsg.get("REQO_MapMessageOptional"), cur);
         } else if ("NOTIFY".equals(type)) {
-            addEnum(box, fw, "RKR_NotifyChannel", "Canal", cur, "INT");
-            addEnum(box, fw, "RKR_NotifyRecipient", "Destinatário", cur, "RESPONSIBLE");
-            addRole(box, fw, "AD_Role_ID", "Papel (se destinatário = Papel)", cur);
-            addGroup(box, fw, "R_Group_ID", "Grupo (se destinatário = Grupo)", cur);
-            addArea(box, fw, "RKR_Message", "Mensagem", cur);
+            addEnum(box, fw, "RKR_NotifyChannel", RequestMsg.get("REQO_MapChannel"), cur, "INT");
+            addEnum(box, fw, "RKR_NotifyRecipient", RequestMsg.get("REQO_MapRecipient"), cur, "RESPONSIBLE");
+            addRole(box, fw, "AD_Role_ID", RequestMsg.get("REQO_MapRoleIfRecipientRole"), cur);
+            addGroup(box, fw, "R_Group_ID", RequestMsg.get("REQO_MapGroupIfRecipientGroup"), cur);
+            addArea(box, fw, "RKR_Message", RequestMsg.get("REQO_MapMessage"), cur);
         } else if ("VALIDATE".equals(type)) {
-            addArea(box, fw, "RKR_ValidateRule", "Regra (JEXL ou nome: HAS_RESPONSIBLE / NO_OPEN_CHILDREN / FIELD_SET:col)", cur);
-            addText(box, fw, "RKR_ValidateMessage", "Mensagem de bloqueio", cur);
+            addArea(box, fw, "RKR_ValidateRule", RequestMsg.get("REQO_MapValidateRuleLabel"), cur);
+            addText(box, fw, "RKR_ValidateMessage", RequestMsg.get("REQO_MapBlockMessage"), cur);
         } else if ("UPDATE_FIELD".equals(type)) {
-            addEnum(box, fw, "RKR_TargetScope", "Escopo", cur, "CURRENT");
-            addText(box, fw, "RKR_ColumnName", "Coluna", cur);
-            addText(box, fw, "RKR_NewValue", "Novo valor", cur);
+            addEnum(box, fw, "RKR_TargetScope", RequestMsg.get("REQO_MapScope"), cur, "CURRENT");
+            addText(box, fw, "RKR_ColumnName", RequestMsg.get("REQO_MapColumn"), cur);
+            addText(box, fw, "RKR_NewValue", RequestMsg.get("REQO_MapNewValue"), cur);
         } else if ("CREATE_RECORD".equals(type) || "UPDATE_RECORD".equals(type)) {
-            addTable(box, fw, "RKR_Target_Table_ID", "Tabela alvo (nome)", cur);
+            addTable(box, fw, "RKR_Target_Table_ID", RequestMsg.get("REQO_MapTargetTableName"), cur);
             if ("UPDATE_RECORD".equals(type))
-                addText(box, fw, "RKR_TargetLocator", "Localizador (WHERE com @coluna@)", cur);
-            addEnum(box, fw, "RKR_LinkMode", "Modo de link", cur, "NONE");
-            addText(box, fw, "RKR_LinkColumnName", "Coluna de link (modo FK)", cur);
+                addText(box, fw, "RKR_TargetLocator", RequestMsg.get("REQO_MapLocatorLabel"), cur);
+            addEnum(box, fw, "RKR_LinkMode", RequestMsg.get("REQO_MapLinkMode"), cur, "NONE");
+            addText(box, fw, "RKR_LinkColumnName", RequestMsg.get("REQO_MapLinkColumn"), cur);
             if ("CREATE_RECORD".equals(type))
-                addEnum(box, fw, "RKR_RelationType", "Vínculo (se modo de link = solicitação relacionada)", cur, "B");
+                addEnum(box, fw, "RKR_RelationType", RequestMsg.get("REQO_MapRelationIfRelated"), cur, "B");
             addFieldMapEditor(box, effectId);
         } else if ("CREATE_CHILD".equals(type)) {
-            box.appendChild(hint("Cria uma solicitação filha (R_RequestRelated_ID = esta). Bloqueante: a mãe espera "
-                    + "e o NO_OPEN_CHILDREN conta. Sucessora: a mãe passa o bastão e segue o próprio ciclo."));
-            addIdCombo(box, fw, "R_RequestType_ID", "R_RequestType", "Tipo da filha (vazio = mesmo da mãe)", cur);
-            addEnum(box, fw, "RKR_RelationType", "Vínculo", cur, "B");
-            addStatus(box, fw, "R_Status_ID", "Status inicial (opcional)", cur);
-            addCheck(box, fw, "RKR_InheritRecord", "Herdar o documento vinculado da mãe", cur);
+            box.appendChild(hint(RequestMsg.get("REQO_MapCreateChildHint")));
+            addIdCombo(box, fw, "R_RequestType_ID", "R_RequestType", RequestMsg.get("REQO_MapChildType"), cur);
+            addEnum(box, fw, "RKR_RelationType", RequestMsg.get("REQO_MapRelation"), cur, "B");
+            addStatus(box, fw, "R_Status_ID", RequestMsg.get("REQO_MapInitialStatus"), cur);
+            addCheck(box, fw, "RKR_InheritRecord", RequestMsg.get("REQO_MapInheritRecord"), cur);
             addFieldMapEditor(box, effectId);
         } else if ("RUN_ACTION".equals(type)) {
-            box.appendChild(hint("Executa uma ação (com validações e efeitos dela) em outra solicitação. "
-                    + "Mãe/Filhas: a partir desta solicitação. Vinculadas ao registro: solicitações abertas "
-                    + "apontando pro registro que disparou (gatilho em documento) ou achadas pelo localizador."));
-            addEnum(box, fw, "RKR_TargetScope", "Alvo", cur, "PARENT");
-            addText(box, fw, "RKR_TargetActionCode", "Código da ação no alvo", cur);
-            addText(box, fw, "RKR_TargetLocator", "Localizador (opcional, só p/ vinculadas — WHERE em R_Request com @coluna@)", cur);
+            box.appendChild(hint(RequestMsg.get("REQO_MapRunActionHint")));
+            addEnum(box, fw, "RKR_TargetScope", RequestMsg.get("REQO_MapTargetScope"), cur, "PARENT");
+            addText(box, fw, "RKR_TargetActionCode", RequestMsg.get("REQO_MapTargetActionCode"), cur);
+            addText(box, fw, "RKR_TargetLocator", RequestMsg.get("REQO_MapRunActionLocator"), cur);
         }
     }
 
     /** Mini-editor do mapa de campos (X→Y): linhas [coluna alvo · origem · valor · ✕] + "+ campo". */
     private void addFieldMapEditor(Div box, int effectId) {
         box.appendChild(new Html("<div style='font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;"
-                + "color:#0E7490;margin:12px 0 4px;'>Mapa de campos (X&rarr;Y)</div>"));
-        box.appendChild(hint("Coluna alvo = coluna de Y · Origem: Constante / Coluna da origem (X) / Expressão JEXL."));
+                + "color:#0E7490;margin:12px 0 4px;'>" + esc(RequestMsg.get("REQO_MapFieldMapTitle")) + "</div>"));
+        box.appendChild(hint(RequestMsg.get("REQO_MapFieldMapHint")));
         Div mapBox = new Div();
         mapBox.setStyle("margin-top:4px;");
         effectMapBox = mapBox;
@@ -1133,7 +1131,7 @@ public class WRoutingEditorForm extends ADForm {
                 mapBox.appendChild(fieldMapRow(m.get_ValueAsString("RKR_TargetColumnName"),
                         m.get_ValueAsString("RKR_SourceKind"), m.get_ValueAsString("RKR_SourceValue")));
         box.appendChild(mapBox);
-        Button add = new Button("+ campo");
+        Button add = new Button(RequestMsg.get("REQO_MapAddField"));
         add.setStyle("background:#fff;color:#0E7490;border:1px solid #A5F3FC;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;margin-top:4px;");
         add.addEventListener(Events.ON_CLICK, e -> mapBox.appendChild(fieldMapRow("", "SOURCE_COLUMN", "")));
         box.appendChild(add);
@@ -1145,13 +1143,13 @@ public class WRoutingEditorForm extends ADForm {
         Textbox t = new Textbox();
         t.setWidth("118px");
         t.setValue(nz(tgt));
-        t.setPlaceholder("coluna alvo");
+        t.setPlaceholder(RequestMsg.get("REQO_MapTargetColumnPlaceholder"));
         Combobox k = enumCombo("RKR_SourceKind", Util.isEmpty(kind, true) ? "SOURCE_COLUMN" : kind);
         k.setWidth("122px");
         Textbox v = new Textbox();
         v.setWidth("118px");
         v.setValue(nz(val));
-        v.setPlaceholder("valor/coluna/expr");
+        v.setPlaceholder(RequestMsg.get("REQO_MapValuePlaceholder"));
         Label x = new Label("✕");
         x.setStyle("color:#B91C1C; cursor:pointer; font-weight:800; flex:none; padding:0 2px;");
         x.addEventListener(Events.ON_CLICK, e -> row.detach());
@@ -1199,7 +1197,7 @@ public class WRoutingEditorForm extends ADForm {
 
     private boolean saveEffect(int transitionId, int effectId, int triggerId, String type, String name, Map<String, Component> fw) {
         if (Util.isEmpty(type, true)) {
-            Clients.showNotification("Escolha o tipo do efeito.", "warning", null, null, 2500);
+            Clients.showNotification(RequestMsg.get("REQO_MapChooseEffectType"), "warning", null, null, 2500);
             return false;
         }
         try {
@@ -1232,17 +1230,17 @@ public class WRoutingEditorForm extends ADForm {
             });
             loadGraph();
             if (triggerId > 0) showTrigger(triggerId); else showEdge(transitionId);
-            Clients.showNotification("Efeito salvo.", "info", null, null, 2000);
+            Clients.showNotification(RequestMsg.get("REQO_MapEffectSaved"), "info", null, null, 2000);
             return true;
         } catch (Exception ex) {
-            log.warning("saveEffect falhou: " + ex.getMessage());
-            Clients.showNotification("Falha ao salvar efeito: " + ex.getMessage(), "error", null, null, 3800);
+            log.warning("saveEffect failed: " + ex.getMessage());
+            Clients.showNotification(RequestMsg.get("REQO_MapSaveEffectFailed", ex.getMessage()), "error", null, null, 3800);
             return false;
         }
     }
 
     private void confirmDeleteEffect(int effectId, String type) {
-        Messagebox.show("Remover o efeito " + type + "?", "Remover efeito",
+        Messagebox.show(RequestMsg.get("REQO_MapRemoveEffectConfirm", type), RequestMsg.get("REQO_MapRemoveEffect"),
                 Messagebox.OK | Messagebox.CANCEL, Messagebox.QUESTION,
                 e -> { if (Messagebox.ON_OK.equals(e.getName())) deleteEffect(effectId); });
     }
@@ -1257,10 +1255,10 @@ public class WRoutingEditorForm extends ADForm {
             });
             loadGraph();
             if (tid > 0) showEdge(tid);
-            Clients.showNotification("Efeito removido.", "info", null, null, 2000);
+            Clients.showNotification(RequestMsg.get("REQO_MapEffectRemoved"), "info", null, null, 2000);
         } catch (Exception ex) {
-            log.warning("deleteEffect falhou: " + ex.getMessage());
-            Clients.showNotification("Falha ao remover efeito: " + ex.getMessage(), "error", null, null, 3500);
+            log.warning("deleteEffect failed: " + ex.getMessage());
+            Clients.showNotification(RequestMsg.get("REQO_MapRemoveEffectFailed", ex.getMessage()), "error", null, null, 3500);
         }
     }
 
@@ -1272,7 +1270,7 @@ public class WRoutingEditorForm extends ADForm {
     private String defaultEffectName(String type, Map<String, Object> vals) {
         if ("SET_STATUS".equals(type)) return "Status -> " + statusName(asInt(vals.get("R_Status_ID")));
         if ("RUN_ACTION".equals(type) && vals.get("RKR_TargetActionCode") != null)
-            return "Acao " + vals.get("RKR_TargetActionCode") + " -> " + asStr(vals.get("RKR_TargetScope"));
+            return RequestMsg.get("REQO_MapRunActionEffectName", vals.get("RKR_TargetActionCode"), asStr(vals.get("RKR_TargetScope")));
         return type;
     }
 
@@ -1292,7 +1290,7 @@ public class WRoutingEditorForm extends ADForm {
             if ("RKR_Target_Table_ID".equals(col)) {
                 if (Util.isEmpty(s, true)) return null;
                 int id = resolveTableId(s);
-                if (id <= 0) throw new org.adempiere.exceptions.AdempiereException("Tabela não encontrada: " + s.trim());
+                if (id <= 0) throw new org.adempiere.exceptions.AdempiereException(RequestMsg.get("REQO_MapTableNotFound", s.trim()));
                 return Integer.valueOf(id);
             }
             return Util.isEmpty(s, true) ? null : s.trim();
@@ -1364,7 +1362,7 @@ public class WRoutingEditorForm extends ADForm {
         tb.setWidth("100%");
         int cid = asInt(cur.get(col));
         tb.setValue(cid > 0 ? tableName(cid) : "");
-        tb.setPlaceholder("ex.: Z_Evaluee, R_Request");
+        tb.setPlaceholder(RequestMsg.get("REQO_MapTablePlaceholder"));
         box.appendChild(fieldLabel(label));
         box.appendChild(tb);
         fw.put(col, tb);
@@ -1401,7 +1399,7 @@ public class WRoutingEditorForm extends ADForm {
                 columnName, label, DisplayType.TableDir, 0, false, false, null);
         GridField field = new GridField(vo);
         WEditor editor = WebEditorFactory.getEditor(field, false);
-        if (editor == null) throw new AdempiereException("Não foi possível criar editor para " + columnName);
+        if (editor == null) throw new AdempiereException(RequestMsg.get("REQO_MapEditorFailed", columnName));
         field.addPropertyChangeListener(editor);
         editor.fillHorizontal();
         return editor;
@@ -1410,7 +1408,7 @@ public class WRoutingEditorForm extends ADForm {
     private Combobox idCombo(String tableName, String idCol, int current) {
         Combobox cb = new Combobox();
         cb.setWidth("100%");
-        cb.appendItem("— nenhum —").setValue(Integer.valueOf(0));
+        cb.appendItem(RequestMsg.get("REQO_MapNone")).setValue(Integer.valueOf(0));
         List<org.compiere.model.PO> rows = RoutingQueryService.activeRecords(tableName, Env.getAD_Client_ID(Env.getCtx()));
         for (org.compiere.model.PO r : rows) {
             Comboitem it = cb.appendItem(r.get_ValueAsString("Name"));

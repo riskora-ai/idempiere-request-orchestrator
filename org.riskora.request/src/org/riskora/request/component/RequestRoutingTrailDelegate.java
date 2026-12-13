@@ -11,6 +11,7 @@ import org.compiere.util.CLogger;
 import org.compiere.util.Util;
 import org.osgi.service.event.Event;
 import org.riskora.request.service.RoutingTrail;
+import org.riskora.request.i18n.RequestMsg;
 
 /**
  * Emite a trilha da decisão de roteamento na timeline da Central. {@code @AfterNew} em
@@ -29,9 +30,6 @@ public class RequestRoutingTrailDelegate extends ModelEventDelegate<MRequest> {
 
     private static final CLogger log = CLogger.getCLogger(RequestRoutingTrailDelegate.class);
 
-    /** Prefixo ASCII da nota (sem emoji — convenção de mensagens de sistema do Riskora). */
-    private static final String PREFIX = "[Roteamento automático] ";
-
     public RequestRoutingTrailDelegate(MRequest po, Event event) {
         super(po, event);
     }
@@ -44,11 +42,13 @@ public class RequestRoutingTrailDelegate extends ModelEventDelegate<MRequest> {
         if (Util.isEmpty(trail, true)) return;
         try {
             MRequestUpdate upd = new MRequestUpdate(r);
-            upd.setResult(PREFIX + "\n" + trail.trim());
+            // prefixo ASCII, sem emoji (convenção de mensagens de sistema)
+            upd.setResult(RequestMsg.get("REQO_RoutingNotePrefix") + "\n" + trail.trim());
             upd.setConfidentialTypeEntry(X_R_RequestUpdate.CONFIDENTIALTYPEENTRY_Internal);
             upd.saveEx();
         } catch (Exception ex) {
-            log.warning("Nota de roteamento não registrada (segue): " + ex.getMessage());
+            log.warning("Routing note not recorded (continuing): " + ex.getMessage());
+
         }
     }
 }

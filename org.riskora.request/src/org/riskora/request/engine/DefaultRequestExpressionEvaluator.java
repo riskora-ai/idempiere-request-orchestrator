@@ -50,7 +50,7 @@ public class DefaultRequestExpressionEvaluator implements IRequestExpressionEval
         try {
             return Boolean.TRUE.equals(eval(source, jexl, vars));
         } catch (Exception ex) {
-            log.warning("Condição JEXL falhou [" + jexl + "]: " + ex.getMessage());
+            log.warning("JEXL condition failed [" + jexl + "]: " + ex.getMessage());
             return false;
         }
     }
@@ -62,7 +62,8 @@ public class DefaultRequestExpressionEvaluator implements IRequestExpressionEval
         try {
             return eval(source, jexl, vars);
         } catch (Exception ex) {
-            log.warning("Expressão JEXL falhou [" + jexl + "]: " + ex.getMessage());
+            log.warning("JEXL expression failed [" + jexl + "]: " + ex.getMessage());
+
             return null;
         }
     }

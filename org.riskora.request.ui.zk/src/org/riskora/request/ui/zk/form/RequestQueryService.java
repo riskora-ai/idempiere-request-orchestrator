@@ -224,7 +224,7 @@ public class RequestQueryService {
             rs = ps.executeQuery();
             while (rs.next()) out.add(Integer.valueOf(rs.getInt(1)));
         } catch (Exception ex) {
-            log.warning("unreadIds falhou: " + ex.getMessage());
+            log.warning("unreadIds failed: " + ex.getMessage());
         } finally {
             DB.close(rs, ps);
         }
@@ -261,7 +261,7 @@ public class RequestQueryService {
                 a[slot] = n;
             }
         } catch (Exception ex) {
-            log.warning("activityCounts falhou: " + ex.getMessage());
+            log.warning("activityCounts failed: " + ex.getMessage());
         } finally {
             DB.close(rs, ps);
         }
@@ -291,7 +291,7 @@ public class RequestQueryService {
                 rc.lastChange = rs.getLong(4);
             }
         } catch (Exception ex) {
-            log.warning("renderReadReceipt falhou: " + ex.getMessage());
+            log.warning("renderReadReceipt failed: " + ex.getMessage());
             return null;
         } finally {
             DB.close(rs, ps);
@@ -330,7 +330,7 @@ public class RequestQueryService {
                     + "ON CONFLICT (R_Request_ID, AD_User_ID) DO UPDATE SET z_LastReadDate=now(), Updated=now()",
                     new Object[] { reqId, userId }, null);
         } catch (Exception ex) {
-            log.warning("markRead falhou: " + ex.getMessage());
+            log.warning("markRead failed: " + ex.getMessage());
         }
     }
 }

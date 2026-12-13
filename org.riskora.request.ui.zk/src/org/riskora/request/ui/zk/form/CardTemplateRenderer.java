@@ -48,7 +48,7 @@ final class CardTemplateRenderer {
                 c.setTemplateExceptionHandler(new TemplateExceptionHandler() {
                     @Override
                     public void handleTemplateException(TemplateException te, Environment env, Writer out) {
-                        log.warning("Erro de template do card: " + te.getMessage());
+                        log.warning("Card template error: " + te.getMessage());
                     }
                 });
                 c.setLogTemplateExceptions(false);

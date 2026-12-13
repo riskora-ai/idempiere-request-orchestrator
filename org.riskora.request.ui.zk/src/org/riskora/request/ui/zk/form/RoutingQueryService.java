@@ -81,7 +81,7 @@ public class RoutingQueryService {
             rs = ps.executeQuery();
             while (rs.next()) out.add(new String[] { rs.getString(1), rs.getString(2) });
         } catch (Exception ex) {
-            log.warning("enumItems(" + columnName + ") falhou: " + ex.getMessage());
+            log.warning("enumItems(" + columnName + ") failed: " + ex.getMessage());
         } finally {
             DB.close(rs, ps);
         }

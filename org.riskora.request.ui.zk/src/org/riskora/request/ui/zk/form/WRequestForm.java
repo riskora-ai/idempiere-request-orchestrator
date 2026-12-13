@@ -19,6 +19,7 @@ import org.adempiere.webui.panel.ADForm;
 import org.compiere.model.MAttachment;
 import org.compiere.model.MAttachmentEntry;
 import org.compiere.model.MGroup;
+import org.compiere.model.MRefList;
 import org.compiere.model.MRequest;
 import org.compiere.model.MSysConfig;
 import org.compiere.model.MRequestAction;
@@ -34,6 +35,7 @@ import org.compiere.model.X_R_Request;
 import org.compiere.model.X_R_RequestUpdate;
 import org.compiere.util.Trx;
 import org.riskora.request.engine.ActionInput;
+import org.riskora.request.i18n.RequestMsg;
 import org.riskora.request.engine.OrchestratorEngine;
 import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.model.MRequestTransition;
@@ -45,6 +47,7 @@ import org.riskora.request.service.RequestBoardConfig;
 import org.riskora.request.service.RequestTaxonomyResolver;
 import org.compiere.util.CLogger;
 import org.compiere.util.Env;
+import org.compiere.util.Msg;
 import org.compiere.util.Util;
 import org.zkoss.util.media.AMedia;
 import org.zkoss.util.media.Media;
@@ -150,7 +153,7 @@ public class WRequestForm extends ADForm {
       + "function _feed(files){ var inp=_inp(); if(!inp||!files||!files.length) return;"
       + "  try{ var dt=new DataTransfer();"
       + "    for(var j=0;j<files.length;j++){ var g=files[j]; var ext=((g.type||'').split('/')[1]||'png');"
-      + "      var nm=(g.name&&g.name!=='image.png')?g.name:('colado-'+Date.now()+'.'+ext);"
+      + "      var nm=(g.name&&g.name!=='image.png')?g.name:('pasted-'+Date.now()+'.'+ext);"
       + "      dt.items.add(new File([g],nm,{type:g.type})); }"
       + "    inp.files=dt.files; inp.dispatchEvent(new Event('change',{bubbles:true})); }catch(x){} }"
       + "c.addEventListener('paste',function(e){"
@@ -262,7 +265,7 @@ public class WRequestForm extends ADForm {
 
     @Override
     protected void initForm() {
-        setTitle("Central de Solicitações");
+        setTitle(RequestMsg.get("REQO_RequestCenter"));
         setSizable(true);
         setMaximizable(true);
         setWidth("100%");
@@ -271,9 +274,8 @@ public class WRequestForm extends ADForm {
         statusCategoryId = RequestQueryService.statusCategoryId();
         if (statusCategoryId <= 0) {
             // iDempiere limpo / tenant sem fluxo: não há o que listar — orienta em vez de abrir vazio.
-            Label msg = new Label("Nenhum fluxo de status configurado para a Central de Solicitações. "
-                    + "Marque uma Categoria de Status como padrão ou defina a configuração de sistema "
-                    + RequestBoardConfig.SYSCONFIG_STATUSCATEGORY + " com o ID da categoria.");
+            Label msg = new Label(RequestMsg.get("REQO_NoStatusFlowConfigured",
+                    RequestBoardConfig.SYSCONFIG_STATUSCATEGORY));
             msg.setStyle("display:block; padding:24px; font-size:14px; color:#475569;");
             appendChild(msg);
             return;
@@ -307,9 +309,9 @@ public class WRequestForm extends ADForm {
             statusIsClosed.put(s.getR_Status_ID(), Boolean.valueOf(s.get_ValueAsBoolean("IsClosed")));
         }
         // confidencialidade (AD_Reference 340)
-        confidentialLabelByValue.put("A", "Público");
-        confidentialLabelByValue.put("C", "Parceiro");
-        confidentialLabelByValue.put("I", "Interno");
+        confidentialLabelByValue.put("A", RequestMsg.get("REQO_ConfidentialPublic"));
+        confidentialLabelByValue.put("C", RequestMsg.get("REQO_ConfidentialPartner"));
+        confidentialLabelByValue.put("I", RequestMsg.get("REQO_ConfidentialInternal"));
         for (Map.Entry<String, String> e : confidentialLabelByValue.entrySet())
             confidentialValueByLabel.put(e.getValue(), e.getKey());
         // papéis e grupos (campos de estado estendidos)
@@ -407,7 +409,7 @@ public class WRequestForm extends ADForm {
         bar.setStyle(RequestUiStyles.HEADER_BLOCK + " flex-wrap:nowrap; gap:8px; overflow-x:auto;");
         Div seg = new Div();
         seg.setStyle("display:inline-flex; flex:none; background:#F1F5F9; border-radius:9px; padding:3px; gap:2px;");
-        segLista = segBtn("Lista", () -> setView(false));
+        segLista = segBtn(RequestMsg.get("REQO_ViewList"), () -> setView(false));
         segKanban = segBtn("Kanban", () -> setView(true));
         seg.appendChild(segLista);
         seg.appendChild(segKanban);
@@ -422,7 +424,7 @@ public class WRequestForm extends ADForm {
         // recarregar a vista atual (lista OU kanban) do banco — útil quando outra sessão mexeu
         Div refreshBtn = new Div();
         refreshBtn.setStyle(ICON_BTN);
-        refreshBtn.setTooltiptext("Atualizar — recarrega as solicitações do banco");
+        refreshBtn.setTooltiptext(RequestMsg.get("REQO_RefreshTooltip"));
         refreshBtn.appendChild(new Label("↻"));
         refreshBtn.addEventListener(Events.ON_CLICK, e -> {
             refreshCurrentView();
@@ -432,7 +434,7 @@ public class WRequestForm extends ADForm {
 
         // filtros compartilhados (valem pra Lista E Kanban)
         searchInput = new Textbox();
-        searchInput.setPlaceholder("buscar…");
+        searchInput.setPlaceholder(RequestMsg.get("REQO_SearchPlaceholder"));
         searchInput.setStyle("width:150px; flex:none; padding:6px 10px; border:1px solid #CBD5E1; border-radius:8px;");
         searchInput.addEventListener(Events.ON_CHANGE, e -> refreshCurrentView());
         searchInput.addEventListener("onOK", e -> refreshCurrentView());
@@ -440,7 +442,7 @@ public class WRequestForm extends ADForm {
 
         filterStatus = new Combobox();
         filterStatus.setStyle("width:150px; flex:none;");
-        filterStatus.appendItem("Todos os status");
+        filterStatus.appendItem(RequestMsg.get("REQO_AllStatuses"));
         for (MStatus s : statuses()) filterStatus.appendItem(s.getName());
         filterStatus.setSelectedIndex(0);
         filterStatus.addEventListener(Events.ON_SELECT, e -> refreshCurrentView());
@@ -448,7 +450,7 @@ public class WRequestForm extends ADForm {
 
         filterType = new Combobox();
         filterType.setStyle("width:150px; flex:none;");
-        filterType.appendItem("Todos os tipos");
+        filterType.appendItem(RequestMsg.get("REQO_AllTypes"));
         for (int[] t : types) filterType.appendItem(typeName.get(t[0]));
         filterType.setSelectedIndex(0);
         filterType.addEventListener(Events.ON_SELECT, e -> refreshCurrentView());
@@ -459,9 +461,9 @@ public class WRequestForm extends ADForm {
         boolean scopeAdmin = RequestAccessService.get().isAdmin(Env.getCtx());
         scopeFilter = new Combobox();
         scopeFilter.setStyle("width:130px; flex:none;");
-        scopeFilter.appendItem("Minhas");       // index 0 → rkr_request_is_mine
-        scopeFilter.appendItem("Acompanhando"); // index 1 → rkr_request_touched_me
-        if (scopeAdmin) scopeFilter.appendItem("Todas"); // index 2 → sem filtro de escopo
+        scopeFilter.appendItem(RequestMsg.get("REQO_ScopeMine"));       // index 0 → rkr_request_is_mine
+        scopeFilter.appendItem(RequestMsg.get("REQO_ScopeFollowing")); // index 1 → rkr_request_touched_me
+        if (scopeAdmin) scopeFilter.appendItem(RequestMsg.get("REQO_ScopeAll")); // index 2 → sem filtro de escopo
         scopeFilter.setSelectedIndex(0);
         scopeFilter.addEventListener(Events.ON_SELECT, e -> {
             scopeMode = scopeFilter.getSelectedIndex();
@@ -469,15 +471,15 @@ public class WRequestForm extends ADForm {
         });
         bar.appendChild(scopeFilter);
 
-        showClosedChk = new Checkbox("Encerradas");
+        showClosedChk = new Checkbox(RequestMsg.get("REQO_ShowClosed"));
         showClosedChk.setStyle("flex:none; white-space:nowrap; font-size:13px; color:#475569; margin-left:2px;");
-        showClosedChk.setTooltiptext("Mostrar também as solicitações encerradas");
+        showClosedChk.setTooltiptext(RequestMsg.get("REQO_ShowClosedTooltip"));
         showClosedChk.addEventListener(Events.ON_CHECK, e -> refreshCurrentView());
         bar.appendChild(showClosedChk);
 
         Div sp = new Div(); sp.setStyle("flex:1 1 auto; min-width:8px;"); bar.appendChild(sp);
-        Button nova = new Button("+ Nova");
-        nova.setTooltiptext("Criar uma nova solicitação");
+        Button nova = new Button(RequestMsg.get("REQO_NewButton"));
+        nova.setTooltiptext(RequestMsg.get("REQO_NewRequestTooltip"));
         // "+ Nova" da FONTE ÚNICA compartilhada com a Central de Análises (mesmo estilo nas duas).
         nova.setStyle(RequestUiStyles.TOPBAR_ACTION_SECONDARY
                 + " flex:none; white-space:nowrap;");
@@ -508,7 +510,7 @@ public class WRequestForm extends ADForm {
         if (detailWrap == null || detailPopup != null) { onSelectRequest(id); return; }
         Window dlg = new Window();
         detailPopup = dlg;
-        dlg.setTitle("Solicitação");
+        dlg.setTitle(Msg.getElement(Env.getCtx(), "R_Request_ID"));
         dlg.setWidth("920px");
         dlg.setHeight("86%");
         dlg.setBorder("normal");
@@ -595,8 +597,8 @@ public class WRequestForm extends ADForm {
         listToggle.setVisible(!kanbanMode);
         listToggle.getChildren().clear();
         listToggle.appendChild(new Label(listCollapsed ? "»" : "«"));
-        listToggle.setTooltiptext(listCollapsed ? "Mostrar a lista de solicitações"
-                : "Esconder a lista — mais espaço pro detalhe");
+        listToggle.setTooltiptext(listCollapsed ? RequestMsg.get("REQO_ShowListTooltip")
+                : RequestMsg.get("REQO_HideListTooltip"));
     }
 
     /** Centra o detalhe (equilibra o espaço) quando a lista está escondida. */
@@ -736,8 +738,8 @@ public class WRequestForm extends ADForm {
         if (novas > 0) {
             Div dot = new Div();
             dot.setStyle("width:7px; height:7px; border-radius:50%; flex:none; background:#64748B;");
-            dot.setTooltiptext(novas == 1 ? "1 iteração nova desde sua última leitura"
-                    : novas + " iterações novas desde sua última leitura");
+            dot.setTooltiptext(novas == 1 ? RequestMsg.get("REQO_UnreadOne")
+                    : RequestMsg.get("REQO_UnreadMany", novas));
             tags.appendChild(dot);
         }
         tags.appendChild(priorityPill(r.getPriority()));
@@ -753,7 +755,7 @@ public class WRequestForm extends ADForm {
             foot.setStyle("display:flex; align-items:center; gap:6px; margin-top:9px; padding-top:8px; border-top:1px solid #F1F5F9;");
             String owner = userName.getOrDefault(ownerId, resolveUserName(ownerId));
             foot.appendChild(avatarSmall(owner));
-            Label on = new Label(ownerId == Env.getAD_User_ID(Env.getCtx()) ? "Você" : owner);
+            Label on = new Label(ownerId == Env.getAD_User_ID(Env.getCtx()) ? RequestMsg.get("REQO_You") : owner);
             on.setStyle("font-size:11px; font-weight:600; color:#64748B; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;");
             foot.appendChild(on);
             card.appendChild(foot);
@@ -793,7 +795,7 @@ public class WRequestForm extends ADForm {
             m.put("subdemandas", rel);                                               // alias deprecado (compat c/ templates antigos)
             return CardTemplateRenderer.render(tpl, m);
         } catch (Exception ex) {
-            log.warning("Falha ao renderizar template do card (#" + r.getDocumentNo() + "): " + ex.getMessage());
+            log.warning("Card template rendering failed (#" + r.getDocumentNo() + "): " + ex.getMessage());
             return null;
         }
     }
@@ -931,8 +933,9 @@ public class WRequestForm extends ADForm {
             r.saveEx();
             reloadList();
         } catch (Exception ex) {
-            log.severe("Falha ao mover solicitação: " + ex.getMessage());
-            Messagebox.showDialog("Falha ao mover: " + ex.getMessage(), "Erro", Messagebox.OK, Messagebox.ERROR);
+            log.severe("Failed to move request: " + ex.getMessage());
+            Messagebox.showDialog(RequestMsg.get("REQO_MoveFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"),
+                    Messagebox.OK, Messagebox.ERROR);
         }
     }
 
@@ -966,12 +969,12 @@ public class WRequestForm extends ADForm {
 
         // ==== FORM (criar/editar) ====
         formPanel = new Div();
-        detailNo = new Label("Nova solicitação");
+        detailNo = new Label(RequestMsg.get("REQO_NewRequest"));
         detailNo.setStyle("display:block; font-size:13px; font-weight:700; color:#64748B; letter-spacing:.5px;");
         formPanel.appendChild(detailNo);
 
         titleBox = new Textbox();
-        titleBox.setPlaceholder("Título (opcional)");
+        titleBox.setPlaceholder(RequestMsg.get("REQO_TitleOptional"));
         titleBox.setStyle("width:100%; margin-top:8px; padding:9px 12px; border:1px solid #CBD5E1; "
                 + "border-radius:10px; font-size:15px; font-weight:600; box-sizing:border-box;");
         formPanel.appendChild(titleBox);
@@ -979,28 +982,29 @@ public class WRequestForm extends ADForm {
         summaryBox = new Textbox();
         summaryBox.setMultiline(true);
         summaryBox.setRows(3);
-        summaryBox.setPlaceholder("Descreva a solicitação…");
+        summaryBox.setPlaceholder(RequestMsg.get("REQO_DescribeRequest"));
         summaryBox.setStyle("width:100%; margin-top:8px; padding:10px 12px; border:1px solid #CBD5E1; "
                 + "border-radius:10px; font-size:15px; box-sizing:border-box;");
         formPanel.appendChild(summaryBox);
 
         Div grid = new Div();
         grid.setStyle("display:grid; grid-template-columns:1fr 1fr; gap:12px 18px; margin-top:16px;");
-        typeCombo = fieldCombo(grid, "Tipo");
-        categoryCombo = fieldCombo(grid, "Categoria");
-        statusCombo = fieldCombo(grid, "Status");
-        priorityCombo = fieldCombo(grid, "Prioridade");
-        ownerCombo = fieldCombo(grid, "Responsável", true); // ocupa a linha inteira (era meia, desperdiçava)
+        typeCombo = fieldCombo(grid, RequestMsg.get("REQO_Type"));
+        categoryCombo = fieldCombo(grid, Msg.getElement(Env.getCtx(), "R_Category_ID"));
+        statusCombo = fieldCombo(grid, Msg.getElement(Env.getCtx(), "R_Status_ID"));
+        priorityCombo = fieldCombo(grid, Msg.getElement(Env.getCtx(), "Priority"));
+        ownerCombo = fieldCombo(grid, RequestMsg.get("REQO_Responsible"), true); // ocupa a linha inteira (era meia, desperdiçava)
         formPanel.appendChild(grid);
 
         for (int[] t : types) typeCombo.appendItem(typeName.get(t[0]));
         for (MRequestCategory c : categories()) categoryCombo.appendItem(c.getName());
         for (MStatus s : statuses()) statusCombo.appendItem(s.getName());
-        priorityCombo.appendItem("Urgente"); priorityByLabel.put("Urgente", X_R_Request.PRIORITY_Urgent);
-        priorityCombo.appendItem("Alta");    priorityByLabel.put("Alta", X_R_Request.PRIORITY_High);
-        priorityCombo.appendItem("Média");   priorityByLabel.put("Média", X_R_Request.PRIORITY_Medium);
-        priorityCombo.appendItem("Baixa");   priorityByLabel.put("Baixa", X_R_Request.PRIORITY_Low);
-        priorityCombo.appendItem("Menor");   priorityByLabel.put("Menor", X_R_Request.PRIORITY_Minor);
+        // rótulos da lista nativa de prioridade (AD_Reference 154), já traduzidos pelo core
+        for (String p : new String[]{ X_R_Request.PRIORITY_Urgent, X_R_Request.PRIORITY_High,
+                X_R_Request.PRIORITY_Medium, X_R_Request.PRIORITY_Low, X_R_Request.PRIORITY_Minor }) {
+            String lbl = MRefList.getListName(Env.getCtx(), X_R_Request.PRIORITY_AD_Reference_ID, p);
+            priorityCombo.appendItem(lbl); priorityByLabel.put(lbl, p);
+        }
         for (MUser u : owners()) ownerCombo.appendItem(u.getName());
 
         formPanel.appendChild(buildAdvancedSection());
@@ -1014,12 +1018,12 @@ public class WRequestForm extends ADForm {
         Hlayout actions = new Hlayout();
         actions.setSpacing("10px");
         actions.setStyle("margin-top:18px;");
-        btnSave = new Button("Salvar");
+        btnSave = new Button(RequestMsg.get("REQO_Save"));
         btnSave.setStyle("background:#0F172A; color:#FFFFFF; border:none; border-radius:8px; "
                 + "padding:8px 20px; font-weight:600; cursor:pointer;");
         btnSave.addEventListener(Events.ON_CLICK, e -> onSave());
         actions.appendChild(btnSave);
-        btnCancel = new Button("Cancelar");
+        btnCancel = new Button(RequestMsg.get("REQO_Cancel"));
         btnCancel.setStyle("background:#FFFFFF; color:#0F172A; border:1px solid #CBD5E1; border-radius:8px; "
                 + "padding:8px 18px; font-weight:600; cursor:pointer;");
         btnCancel.addEventListener(Events.ON_CLICK, e -> onCancelEdit());
@@ -1030,10 +1034,10 @@ public class WRequestForm extends ADForm {
         // ---- Anexos (só anexa à demanda na criação; depois vai pra iteração) ----
         attachSection = new Div();
         attachSection.setStyle("margin-top:16px; border-top:1px solid #E2E8F0; padding-top:12px;");
-        Label axLbl = new Label("Anexos");
+        Label axLbl = new Label(RequestMsg.get("REQO_Attachments"));
         axLbl.setStyle("display:block; font-size:13px; font-weight:700; color:#0F172A; margin-bottom:8px;");
         attachSection.appendChild(axLbl);
-        reqUpload = new Button("Arraste arquivos aqui ou clique para anexar");
+        reqUpload = new Button(RequestMsg.get("REQO_DropFilesHere"));
         reqUpload.setUpload("true,multiple=true,maxsize=" + MAX_UPLOAD_KB);
         reqUpload.setWidth("100%");
         reqUpload.setStyle("padding:14px; border:2px dashed #C7D2FE; border-radius:10px; "
@@ -1046,7 +1050,7 @@ public class WRequestForm extends ADForm {
         scroll.appendChild(attachSection);
 
         // ---- Iterações (no mesmo scroll, após as ações) ----
-        Label itLbl = new Label("Iterações");
+        Label itLbl = new Label(RequestMsg.get("REQO_Interactions"));
         itLbl.setStyle("display:block; margin-top:16px; font-size:13px; font-weight:700; color:#0F172A; "
                 + "border-top:1px solid #E2E8F0; padding-top:12px;");
         scroll.appendChild(itLbl);
@@ -1066,7 +1070,7 @@ public class WRequestForm extends ADForm {
         noteComposer = composer;
         composer.setStyle("flex:none; background:#FFFFFF; border-top:1px solid #E2E8F0; padding:9px 24px 10px 24px;");
         composer.setWidgetListener("onBind", PASTE_WIRING); // Ctrl+V de imagem → anexo da atualização
-        Label hd = new Label("ATUALIZAÇÕES");
+        Label hd = new Label(RequestMsg.get("REQO_UpdatesHeader"));
         hd.setStyle("display:block; font-size:11px; font-weight:800; color:#94A3B8; letter-spacing:1px; margin-bottom:5px;");
         composer.appendChild(hd);
         notePendingChips = new Div();
@@ -1076,15 +1080,15 @@ public class WRequestForm extends ADForm {
         noteInput.setMultiline(true);
         noteInput.setRows(2);
         noteInput.setWidth("100%");
-        noteInput.setPlaceholder("Escreva uma atualização…");
+        noteInput.setPlaceholder(RequestMsg.get("REQO_WriteUpdatePlaceholder"));
         noteInput.setStyle("padding:10px 12px; border:1px solid #CBD5E1; border-radius:10px; "
                 + "box-sizing:border-box; font-size:14px; resize:vertical;");
         composer.appendChild(noteInput);
         Div bar = new Div();
         bar.setStyle("display:flex; align-items:center; gap:10px; margin-top:8px;");
-        noteUpload = new Button("Anexar");
+        noteUpload = new Button(RequestMsg.get("REQO_Attach"));
         noteUpload.setUpload("true,multiple=true,maxsize=" + MAX_UPLOAD_KB);
-        noteUpload.setTooltiptext("Anexar arquivos (arraste, clique, ou cole imagem com Ctrl+V)");
+        noteUpload.setTooltiptext(RequestMsg.get("REQO_AttachTooltip"));
         noteUpload.setStyle("background:#FFFFFF !important; border:1px solid #CBD5E1 !important; border-radius:8px; "
                 + "padding:7px 14px; font-size:12px; font-weight:600; color:#64748B !important; cursor:pointer;");
         noteUpload.addEventListener(Events.ON_UPLOAD, (UploadEvent ue) -> onUploadToNote(ue));
@@ -1092,12 +1096,12 @@ public class WRequestForm extends ADForm {
         bar.appendChild(noteUpload);
         noteConfidentialCombo = new Combobox();
         noteConfidentialCombo.setWidth("132px");
-        noteConfidentialCombo.setTooltiptext("Visibilidade desta atualização");
+        noteConfidentialCombo.setTooltiptext(RequestMsg.get("REQO_UpdateVisibilityTooltip"));
         for (String v : new String[]{"A", "C", "I"}) noteConfidentialCombo.appendItem(confidentialLabelByValue.get(v));
         selectComboByLabel(noteConfidentialCombo, confidentialLabelByValue.get("A"));
         bar.appendChild(noteConfidentialCombo);
         Div sp = new Div(); sp.setStyle("flex:1;"); bar.appendChild(sp);
-        Button btnNote = new Button("Enviar");
+        Button btnNote = new Button(RequestMsg.get("REQO_Send"));
         btnNote.setStyle("background:#9A1AE9 !important; color:#FFFFFF !important; border:none !important; border-radius:8px; "
                 + "padding:9px 22px; font-weight:700; cursor:pointer;");
         btnNote.addEventListener(Events.ON_CLICK, e -> onAddNote());
@@ -1148,7 +1152,7 @@ public class WRequestForm extends ADForm {
     private Div buildAdvancedSection() {
         Div wrap = new Div();
         wrap.setStyle("margin-top:14px;");
-        advancedToggle = new Label("Mais detalhes ▾");
+        advancedToggle = new Label(RequestMsg.get("REQO_MoreDetails") + " ▾");
         advancedToggle.setStyle("display:inline-block; font-size:12px; font-weight:700; color:#9A1AE9; "
                 + "cursor:pointer; user-select:none;");
         advancedToggle.addEventListener(Events.ON_CLICK, e -> toggleAdvanced());
@@ -1157,12 +1161,12 @@ public class WRequestForm extends ADForm {
         advancedPanel = new Div();
         advancedExpanded = false;
         advancedPanel.setStyle("display:none; " + ADV_GRID_STYLE);
-        dateNextActionBox = fieldDate(advancedPanel, "Próxima ação");
-        startDateBox = fieldDate(advancedPanel, "Início");
-        dateCompletePlanBox = fieldDate(advancedPanel, "Conclusão planejada");
-        confidentialCombo = fieldCombo(advancedPanel, "Confidencialidade");
-        roleCombo = fieldCombo(advancedPanel, "Papel responsável");
-        groupCombo = fieldCombo(advancedPanel, "Grupo");
+        dateNextActionBox = fieldDate(advancedPanel, RequestMsg.get("REQO_NextAction"));
+        startDateBox = fieldDate(advancedPanel, RequestMsg.get("REQO_StartDate"));
+        dateCompletePlanBox = fieldDate(advancedPanel, RequestMsg.get("REQO_PlannedCompletion"));
+        confidentialCombo = fieldCombo(advancedPanel, RequestMsg.get("REQO_Confidentiality"));
+        roleCombo = fieldCombo(advancedPanel, RequestMsg.get("REQO_ResponsibleRole"));
+        groupCombo = fieldCombo(advancedPanel, Msg.getElement(Env.getCtx(), "R_Group_ID"));
         for (String v : new String[]{"A", "C", "I"}) confidentialCombo.appendItem(confidentialLabelByValue.get(v));
         List<String> rNames = new ArrayList<>(roleByName.keySet()); rNames.sort(null);
         for (String n : rNames) roleCombo.appendItem(n);
@@ -1182,7 +1186,7 @@ public class WRequestForm extends ADForm {
         if (advancedPanel != null)
             advancedPanel.setStyle("display:" + (expanded ? "grid" : "none") + "; " + ADV_GRID_STYLE);
         if (advancedToggle != null)
-            advancedToggle.setValue(expanded ? "Mais detalhes ▴" : "Mais detalhes ▾");
+            advancedToggle.setValue(RequestMsg.get("REQO_MoreDetails") + (expanded ? " ▴" : " ▾"));
     }
 
     // =========================================================================
@@ -1215,7 +1219,7 @@ public class WRequestForm extends ADForm {
         if (list.isEmpty()) {
             Div empty = new Div();
             empty.setStyle("padding:24px 14px; color:#94A3B8; font-size:12px; text-align:center;");
-            empty.appendChild(new Label("Nenhuma solicitação para o filtro."));
+            empty.appendChild(new Label(RequestMsg.get("REQO_NoRequestsForFilter")));
             listContainer.appendChild(empty);
             return;
         }
@@ -1240,7 +1244,7 @@ public class WRequestForm extends ADForm {
         Div row = new Div();
         row.setAttribute("rowaccent", accent);
         row.setStyle(RequestUiStyles.listRowStyle(accent, false));
-        row.setTooltiptext("Nº " + r.getDocumentNo() + " · Prioridade: " + priorityLabelOf(r.getPriority()));
+        row.setTooltiptext(RequestMsg.get("REQO_RowTooltip", r.getDocumentNo(), priorityLabelOf(r.getPriority())));
         row.addEventListener(Events.ON_CLICK, e -> onSelectRequest(id));
 
         // Header: #Nº (negrito) + status à direita (texto colorido, igual ao navegador da Análise)
@@ -1275,8 +1279,8 @@ public class WRequestForm extends ADForm {
         StringBuilder meta = new StringBuilder("<span style=\"display:inline-flex;align-items:center;gap:9px;"
                 + "font-size:10.5px;color:" + RequestUiStyles.LIST_TEXT3 + ";\">");
         if (!Util.isEmpty(typeTxt, true)) meta.append("<span>").append(escapeHtml(typeTxt)).append("</span>");
-        if (ac[0] > 0) meta.append(activityStat(SVG_COMMENT, ac[0], ac[0] == 1 ? "1 iteração" : ac[0] + " iterações"));
-        if (ac[1] > 0) meta.append(activityStat(SVG_BRANCH, ac[1], ac[1] == 1 ? "1 relacionada" : ac[1] + " relacionadas"));
+        if (ac[0] > 0) meta.append(activityStat(SVG_COMMENT, ac[0], ac[0] == 1 ? RequestMsg.get("REQO_InteractionOne") : RequestMsg.get("REQO_InteractionMany", ac[0])));
+        if (ac[1] > 0) meta.append(activityStat(SVG_BRANCH, ac[1], ac[1] == 1 ? RequestMsg.get("REQO_RelatedOne") : RequestMsg.get("REQO_RelatedMany", ac[1])));
         meta.append("</span>");
         Div metaWrap = new Div();
         metaWrap.setStyle("margin-top:3px;");
@@ -1307,7 +1311,7 @@ public class WRequestForm extends ADForm {
         currentRequestId = 0;
         highlightCurrentRow(); // nenhum row casa 0 → limpa o destaque
         clearDetail();
-        detailNo.setValue("Nova solicitação");
+        detailNo.setValue(RequestMsg.get("REQO_NewRequest"));
         summaryBox.setFocus(true);
     }
 
@@ -1318,7 +1322,7 @@ public class WRequestForm extends ADForm {
         rebuildCategoryCombo(cascTypeId, 0);
         categoryCombo.setSelectedIndex(-1);
         selectComboByLabel(statusCombo, statusName.get(defaultStatusId()));
-        selectComboByLabel(priorityCombo, "Média");
+        selectComboByLabel(priorityCombo, priorityLabelOf(X_R_Request.PRIORITY_Medium));
         selectComboByLabel(ownerCombo, userName.get(Env.getAD_User_ID(Env.getCtx())));
         if (titleBox != null) titleBox.setValue("");
         if (dateNextActionBox != null) dateNextActionBox.setValue(null);
@@ -1376,7 +1380,7 @@ public class WRequestForm extends ADForm {
         currentRequestId = id;
         markRead(id);     // abriu = leu (ledger p/ indicador de não-lidas)
         clearRowBold(id); // tira o negrito da linha NA HORA (sem esperar reload)
-        detailNo.setValue("Solicitação " + r.getDocumentNo());
+        detailNo.setValue(RequestMsg.get("REQO_RequestNo", r.getDocumentNo()));
         summaryBox.setValue(r.getSummary());
         selectComboByLabel(typeCombo, typeName.get(r.getR_RequestType_ID()));
         rebuildCategoryCombo(r.getR_RequestType_ID(), r.getR_Category_ID()); // união: não orfana categoria fora da cascata
@@ -1430,14 +1434,14 @@ public class WRequestForm extends ADForm {
         Div top = new Div();
         top.setStyle("display:flex; align-items:center; gap:8px; margin-bottom:6px;");
         top.appendChild(buildRecordNav());
-        Label eyebrow = new Label(typeName.getOrDefault(r.getR_RequestType_ID(), "Solicitação").toUpperCase()
+        Label eyebrow = new Label(typeName.getOrDefault(r.getR_RequestType_ID(), Msg.getElement(Env.getCtx(), "R_Request_ID")).toUpperCase()
                 + "  ·  #" + r.getDocumentNo());
         eyebrow.setStyle("flex:1; font-size:11px; font-weight:800; color:#94A3B8; letter-spacing:1px;");
         top.appendChild(eyebrow);
-        if (canEditR) top.appendChild(iconBtn("Editar", "Editar detalhes", this::onEdit));
+        if (canEditR) top.appendChild(iconBtn(RequestMsg.get("REQO_Edit"), RequestMsg.get("REQO_EditTooltip"), this::onEdit));
         // Assumir: quem tem edição pode tomar a responsabilidade (impulsivo + justificativa no histórico)
         if (canEditR && r.getSalesRep_ID() != Env.getAD_User_ID(Env.getCtx()))
-            top.appendChild(iconBtn("Assumir", "Assumir a responsabilidade desta solicitação",
+            top.appendChild(iconBtn(RequestMsg.get("REQO_Assume"), RequestMsg.get("REQO_AssumeTooltip"),
                     () -> showAssumeModal(r)));
         // kebab ⋯ : abrir na janela nativa + ações secundárias/destrutivas (Cancelar/Reabrir)
         Component kebab = buildKebab(r, secondaryActions);
@@ -1452,10 +1456,10 @@ public class WRequestForm extends ADForm {
             if (Util.isEmpty(pt, true)) pt = parent.getSummary();
             String pn = nz(pt, "");
             if (pn.length() > 48) pn = pn.substring(0, 47) + "…";
-            Button up = new Button("↑ Relacionada a #" + parent.getDocumentNo() + (pn.isEmpty() ? "" : " · " + pn));
+            Button up = new Button(RequestMsg.get("REQO_RelatedToParent", parent.getDocumentNo()) + (pn.isEmpty() ? "" : " · " + pn));
             up.setStyle("background:#F1F5F9 !important; color:#475569 !important; border:none !important; border-radius:8px; padding:4px 10px; "
                     + "font-size:11px; font-weight:700; cursor:pointer; margin-bottom:8px;");
-            up.setTooltiptext("Abrir a solicitação-mãe");
+            up.setTooltiptext(RequestMsg.get("REQO_OpenParentTooltip"));
             final int pid = parentId;
             up.addEventListener(Events.ON_CLICK, e -> navigateTo(pid));
             summaryView.appendChild(up);
@@ -1464,12 +1468,12 @@ public class WRequestForm extends ADForm {
         // título grande + subtítulo (descrição)
         String title = r.get_ValueAsString("Title");
         boolean hasTitle = !Util.isEmpty(title, true);
-        Label h = new Label(hasTitle ? title.trim() : nz(r.getSummary(), "(sem título)"));
+        Label h = new Label(hasTitle ? title.trim() : nz(r.getSummary(), RequestMsg.get("REQO_NoTitle")));
         h.setStyle("display:block; font-size:22px; font-weight:800; color:#0F172A; line-height:1.2; "
                 + "word-break:break-word; margin-bottom:4px;");
         summaryView.appendChild(h);
         String desc = hasTitle ? r.getSummary() : null;
-        Label sub = new Label(!Util.isEmpty(desc, true) ? desc.trim() : "Sem descrição.");
+        Label sub = new Label(!Util.isEmpty(desc, true) ? desc.trim() : RequestMsg.get("REQO_NoDescription"));
         sub.setStyle("display:block; font-size:14px; color:#94A3B8; line-height:1.5; "
                 + "white-space:pre-wrap; word-break:break-word; margin-bottom:16px;");
         summaryView.appendChild(sub);
@@ -1492,7 +1496,7 @@ public class WRequestForm extends ADForm {
         if (ownerId > 0) {
             String owner = userName.getOrDefault(ownerId, resolveUserName(ownerId));
             respVal.appendChild(avatarSmall(owner));
-            Label on = new Label(ownerId == Env.getAD_User_ID(Env.getCtx()) ? "Você" : owner);
+            Label on = new Label(ownerId == Env.getAD_User_ID(Env.getCtx()) ? RequestMsg.get("REQO_You") : owner);
             on.setStyle("font-size:15px; font-weight:700; color:#0F172A;");
             respVal.appendChild(on);
         } else {
@@ -1508,10 +1512,10 @@ public class WRequestForm extends ADForm {
         Div card = new Div();
         card.setStyle("display:grid; grid-template-columns:repeat(4,1fr); border:1px solid #E2E8F0; "
                 + "border-radius:12px; overflow:hidden; margin-bottom:16px; background:#FFFFFF;");
-        card.appendChild(cardCell("SITUAÇÃO", sitVal, false));
-        card.appendChild(cardCell("RESPONSÁVEL", respVal, true));
-        card.appendChild(cardCell("PRÓXIMA AÇÃO", naVal, true));
-        card.appendChild(cardCell("PRAZO FINAL", prVal, true));
+        card.appendChild(cardCell(RequestMsg.get("REQO_Situation").toUpperCase(), sitVal, false));
+        card.appendChild(cardCell(RequestMsg.get("REQO_Responsible").toUpperCase(), respVal, true));
+        card.appendChild(cardCell(RequestMsg.get("REQO_NextAction").toUpperCase(), naVal, true));
+        card.appendChild(cardCell(RequestMsg.get("REQO_Deadline").toUpperCase(), prVal, true));
         summaryView.appendChild(card);
 
         renderRelatedLinks(r);
@@ -1530,15 +1534,15 @@ public class WRequestForm extends ADForm {
             StringBuilder txt = new StringBuilder();
             if (waiting != null) {
                 String who = waiting.getSalesRep_ID() > 0
-                        ? userName.getOrDefault(waiting.getSalesRep_ID(), resolveUserName(waiting.getSalesRep_ID())) : "retorno";
+                        ? userName.getOrDefault(waiting.getSalesRep_ID(), resolveUserName(waiting.getSalesRep_ID())) : RequestMsg.get("REQO_WaitingReply");
                 String wt = waiting.get_ValueAsString("Title");
                 if (Util.isEmpty(wt, true)) wt = waiting.getSummary();
-                txt.append("Esperando ").append(who);
+                txt.append(RequestMsg.get("REQO_WaitingFor", who));
                 if (!Util.isEmpty(wt, true)) txt.append(" · ").append(ellip(wt, 40));
             } else {
-                txt.append("Em espera");
+                txt.append(RequestMsg.get("REQO_OnHold"));
             }
-            if (na != null) txt.append(" · até ").append(DF_DATE.format(na));
+            if (na != null) txt.append(" · ").append(RequestMsg.get("REQO_UntilDate", DF_DATE.format(na)));
             Label bl = new Label(txt.toString());
             bl.setStyle("flex:1;");
             banner.appendChild(bl);
@@ -1556,7 +1560,7 @@ public class WRequestForm extends ADForm {
         renderProjectFolder(r, canEditR);
 
         // Informações (label/valor)
-        Label infoHd = new Label("INFORMAÇÕES");
+        Label infoHd = new Label(RequestMsg.get("REQO_InfoHeader"));
         infoHd.setStyle("display:block; font-size:11px; font-weight:800; color:#94A3B8; letter-spacing:1px; margin-bottom:8px;");
         summaryView.appendChild(infoHd);
         Div info = new Div();
@@ -1564,13 +1568,13 @@ public class WRequestForm extends ADForm {
         // Projeto = Tipo (+ Categoria) ; Frente = Grupo
         String projeto = typeName.getOrDefault(r.getR_RequestType_ID(), "—");
         if (r.getR_Category_ID() > 0) projeto += "  ·  " + categoryNameOf(r.getR_Category_ID());
-        infoRow(info, "Projeto", projeto);
-        infoRow(info, "Prioridade", priorityLabelOf(r.getPriority()));
-        if (r.getR_Group_ID() > 0) infoRow(info, "Frente", groupName.getOrDefault(r.getR_Group_ID(), "—"));
-        if (r.getAD_Role_ID() > 0) infoRow(info, "Papel", roleName.getOrDefault(r.getAD_Role_ID(), "—"));
-        infoRow(info, "Quem vê", confidentialDescriptive(r.getConfidentialType()));
-        if (r.getStartDate() != null) infoRow(info, "Início", DF_DATE.format(r.getStartDate()));
-        infoRow(info, "Criada", resolveUserName(r.getCreatedBy())
+        infoRow(info, RequestMsg.get("REQO_Project"), projeto);
+        infoRow(info, Msg.getElement(Env.getCtx(), "Priority"), priorityLabelOf(r.getPriority()));
+        if (r.getR_Group_ID() > 0) infoRow(info, RequestMsg.get("REQO_Workstream"), groupName.getOrDefault(r.getR_Group_ID(), "—"));
+        if (r.getAD_Role_ID() > 0) infoRow(info, Msg.getElement(Env.getCtx(), "AD_Role_ID"), roleName.getOrDefault(r.getAD_Role_ID(), "—"));
+        infoRow(info, RequestMsg.get("REQO_VisibleTo"), confidentialDescriptive(r.getConfidentialType()));
+        if (r.getStartDate() != null) infoRow(info, RequestMsg.get("REQO_StartDate"), DF_DATE.format(r.getStartDate()));
+        infoRow(info, RequestMsg.get("REQO_Created"), resolveUserName(r.getCreatedBy())
                 + (r.getCreated() != null ? " · " + DF_DATE.format(r.getCreated()) : ""));
         summaryView.appendChild(info);
 
@@ -1595,7 +1599,7 @@ public class WRequestForm extends ADForm {
         }
         if (involved.isEmpty()) return;
 
-        Label hd = new Label("VISTO POR");
+        Label hd = new Label(RequestMsg.get("REQO_SeenBy"));
         hd.setStyle("display:block; font-size:11px; font-weight:800; color:#94A3B8; letter-spacing:1px; margin:16px 0 8px;");
         summaryView.appendChild(hd);
         for (int[] iv : involved) {
@@ -1604,16 +1608,17 @@ public class WRequestForm extends ADForm {
             Div row = new Div();
             row.setStyle("display:flex; align-items:center; gap:8px; margin-bottom:6px;");
             row.appendChild(avatarSmall(names.getOrDefault(Integer.valueOf(uid), "?")));
-            Label nm = new Label(uid == Env.getAD_User_ID(Env.getCtx()) ? "Você" : nz(names.get(Integer.valueOf(uid)), "?"));
+            Label nm = new Label(uid == Env.getAD_User_ID(Env.getCtx()) ? RequestMsg.get("REQO_You") : nz(names.get(Integer.valueOf(uid)), "?"));
             nm.setStyle("font-size:12.5px; font-weight:600; color:#334155; flex:1;");
             row.appendChild(nm);
             String txt; String bg, fg;
-            if (readS <= 0) { txt = "não visto"; bg = "#F1F5F9"; fg = "#64748B"; }
-            else if (readS >= lastChange) { txt = "visto"; bg = "#ECFDF5"; fg = "#047857"; }
-            else { txt = "há novidades"; bg = "#FEF3C7"; fg = "#92400E"; }
+            if (readS <= 0) { txt = RequestMsg.get("REQO_NotSeen"); bg = "#F1F5F9"; fg = "#64748B"; }
+            else if (readS >= lastChange) { txt = RequestMsg.get("REQO_Seen"); bg = "#ECFDF5"; fg = "#047857"; }
+            else { txt = RequestMsg.get("REQO_HasNews"); bg = "#FEF3C7"; fg = "#92400E"; }
             Label badge = new Label(txt);
             badge.setStyle("font-size:10.5px; font-weight:700; padding:1px 8px; border-radius:999px; background:" + bg + "; color:" + fg + ";");
-            badge.setTooltiptext(readS > 0 ? "Visto em " + DF_DATE.format(new java.sql.Timestamp(readS * 1000L)) : "Ainda não abriu esta solicitação");
+            badge.setTooltiptext(readS > 0 ? RequestMsg.get("REQO_SeenOn", DF_DATE.format(new java.sql.Timestamp(readS * 1000L)))
+                    : RequestMsg.get("REQO_NotOpenedYet"));
             row.appendChild(badge);
             summaryView.appendChild(row);
         }
@@ -1631,7 +1636,7 @@ public class WRequestForm extends ADForm {
         final int id = r.getR_Request_ID();
         Menupopup pop = new Menupopup();
         if (canZoom) {
-            Menuitem z = new Menuitem("Abrir na janela nativa ↗");
+            Menuitem z = new Menuitem(RequestMsg.get("REQO_OpenInNativeWindow"));
             z.addEventListener(Events.ON_CLICK, e -> AEnv.zoom(MRequest.Table_ID, id));
             pop.appendChild(z);
         }
@@ -1647,7 +1652,7 @@ public class WRequestForm extends ADForm {
         Button b = new Button("⋯");
         b.setStyle("background:#FFFFFF !important; color:#64748B !important; border:1px solid #E2E8F0 !important; border-radius:8px; "
                 + "padding:5px 12px; font-weight:800; cursor:pointer; font-size:14px; line-height:1;");
-        b.setTooltiptext("Mais ações");
+        b.setTooltiptext(RequestMsg.get("REQO_MoreActions"));
         b.addEventListener(Events.ON_CLICK, e -> pop.open(b, "after_end"));
         // Button ZK é folha (não aceita filhos) — o Menupopup mora no wrapper Div, ao lado do botão
         Div wrap = new Div();
@@ -1683,15 +1688,16 @@ public class WRequestForm extends ADForm {
 
         Div txt = new Div();
         txt.setStyle("flex:1; min-width:0;");
-        Label tl = new Label("Arquivos e links");
+        Label tl = new Label(RequestMsg.get("REQO_FilesAndLinks"));
         tl.setStyle("display:block; font-size:14px; font-weight:700; color:#0F172A;");
         txt.appendChild(tl);
         StringBuilder sub = new StringBuilder();
-        if (hasType && hasReq) sub.append("Pasta do projeto + da solicitação");
-        else if (hasType) sub.append("Pasta do projeto");
-        else if (hasReq) sub.append("Pasta da solicitação");
-        else sub.append("Sem pasta externa vinculada");
-        sub.append("  ·  ").append(attCount == 0 ? "sem anexos" : attCount + (attCount == 1 ? " anexo" : " anexos"));
+        if (hasType && hasReq) sub.append(RequestMsg.get("REQO_FolderProjectAndRequest"));
+        else if (hasType) sub.append(RequestMsg.get("REQO_FolderProject"));
+        else if (hasReq) sub.append(RequestMsg.get("REQO_FolderRequest"));
+        else sub.append(RequestMsg.get("REQO_NoFolderLinked"));
+        sub.append("  ·  ").append(attCount == 0 ? RequestMsg.get("REQO_NoAttachments")
+                : attCount == 1 ? RequestMsg.get("REQO_AttachmentOne") : RequestMsg.get("REQO_AttachmentMany", attCount));
         Label sl = new Label(sub.toString());
         sl.setStyle("display:block; font-size:12px; color:#94A3B8; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;");
         txt.appendChild(sl);
@@ -1700,17 +1706,17 @@ public class WRequestForm extends ADForm {
         // Pasta do PROJETO (tipo) e da SOLICITAÇÃO coexistem — um link cada quando existem.
         if (hasType) {
             final String openType = typeUrl.trim();
-            top.appendChild(folderLink("Pasta do projeto ↗", "Abrir a pasta externa do tipo (projeto) em nova aba",
+            top.appendChild(folderLink(RequestMsg.get("REQO_FolderProject") + " ↗", RequestMsg.get("REQO_OpenProjectFolderTooltip"),
                     () -> openFolderUrl(openType)));
         }
         if (hasReq) {
             final String openReq = reqUrl.trim();
-            top.appendChild(folderLink("Pasta da solicitação ↗", "Abrir a pasta externa desta solicitação em nova aba",
+            top.appendChild(folderLink(RequestMsg.get("REQO_FolderRequest") + " ↗", RequestMsg.get("REQO_OpenRequestFolderTooltip"),
                     () -> openFolderUrl(openReq)));
         }
         if (canEdit)
-            top.appendChild(folderLink(hasReq ? "Trocar" : "Vincular pasta",
-                    "Vincular/trocar a URL da pasta externa desta solicitação (não afeta a do projeto)",
+            top.appendChild(folderLink(hasReq ? RequestMsg.get("REQO_ChangeFolder") : RequestMsg.get("REQO_LinkFolder"),
+                    RequestMsg.get("REQO_LinkFolderTooltip"),
                     () -> showFolderModal(r, reqUrl)));
         card.appendChild(top);
 
@@ -1754,7 +1760,7 @@ public class WRequestForm extends ADForm {
     /** Modal "Vincular/Trocar pasta": edita a URL externa no nível da solicitação. */
     private void showFolderModal(MRequest r, String current) {
         Window dlg = new Window();
-        dlg.setTitle("Pasta externa de #" + r.getDocumentNo());
+        dlg.setTitle(RequestMsg.get("REQO_ExternalFolderOf", r.getDocumentNo()));
         dlg.setWidth("480px");
         dlg.setBorder("normal");
         dlg.setClosable(true);
@@ -1762,8 +1768,7 @@ public class WRequestForm extends ADForm {
 
         Div body = new Div();
         body.setStyle("padding:16px 18px; display:flex; flex-direction:column; gap:10px;");
-        Label hint = new Label("Cole a URL da pasta externa (Google Drive, SharePoint, etc.) "
-                + "onde ficam os arquivos grandes desta solicitação.");
+        Label hint = new Label(RequestMsg.get("REQO_FolderUrlHint"));
         hint.setStyle("font-size:13px; color:#475569; line-height:1.4;");
         body.appendChild(hint);
         Textbox urlBox = new Textbox();
@@ -1775,18 +1780,18 @@ public class WRequestForm extends ADForm {
 
         Div btns = new Div();
         btns.setStyle("display:flex; justify-content:space-between; align-items:center; margin-top:8px;");
-        Label clear = new Label("Desvincular");
+        Label clear = new Label(RequestMsg.get("REQO_Unlink"));
         clear.setStyle("font-size:13px; color:#B91C1C; cursor:pointer;");
         clear.setVisible(!Util.isEmpty(current, true));
         clear.addEventListener(Events.ON_CLICK, e -> { dlg.detach(); saveFolderUrl(r.get_ID(), null); });
         btns.appendChild(clear);
         Div right = new Div();
         right.setStyle("display:flex; gap:8px;");
-        Button cancel = new Button("Cancelar");
+        Button cancel = new Button(RequestMsg.get("REQO_Cancel"));
         cancel.setStyle("background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; border-radius:8px; padding:8px 16px; cursor:pointer;");
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
         right.appendChild(cancel);
-        Button ok = new Button("Salvar");
+        Button ok = new Button(RequestMsg.get("REQO_Save"));
         ok.setStyle("background:#9A1AE9; color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
         ok.addEventListener(Events.ON_CLICK, e -> {
             String v = urlBox.getValue();
@@ -1810,8 +1815,8 @@ public class WRequestForm extends ADForm {
             r.saveEx();
             onSelectRequest(reqId); // recarrega o card
         } catch (Exception ex) {
-            log.severe("Falha ao salvar pasta do projeto: " + ex.getMessage());
-            Messagebox.showDialog("Falha ao salvar a pasta: " + ex.getMessage(), "Erro",
+            log.severe("Failed to save project folder: " + ex.getMessage());
+            Messagebox.showDialog(RequestMsg.get("REQO_FolderSaveFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"),
                     Messagebox.OK, Messagebox.ERROR);
         }
     }
@@ -1830,18 +1835,19 @@ public class WRequestForm extends ADForm {
         final Label chev = new Label(kids.isEmpty() ? "" : "▾");
         chev.setStyle("font-size:10px; color:#94A3B8; flex:none; width:10px;");
         titlePart.appendChild(chev);
-        String count = kids.isEmpty() ? "" : "  ·  " + kids.size() + (kids.size() == 1 ? " item" : " itens");
-        Label hd = new Label("RELACIONADAS" + count);
+        String count = kids.isEmpty() ? "" : "  ·  " + (kids.size() == 1 ? RequestMsg.get("REQO_ItemOne")
+                : RequestMsg.get("REQO_ItemMany", kids.size()));
+        Label hd = new Label(RequestMsg.get("REQO_RelatedHeader") + count);
         hd.setStyle("font-size:11px; font-weight:800; color:#94A3B8; letter-spacing:1px;");
         titlePart.appendChild(hd);
         head.appendChild(titlePart);
         if (canInteract) // criar relacionada = ação sobre a solicitação
-            head.appendChild(iconBtn("+ Nova relacionada", "Criar uma solicitação relacionada a esta, atribuída a alguém ou perfil",
+            head.appendChild(iconBtn(RequestMsg.get("REQO_NewRelated"), RequestMsg.get("REQO_NewRelatedTooltip"),
                     () -> showNewSubdemandModal(r)));
         summaryView.appendChild(head);
 
         if (kids.isEmpty()) {
-            Label empty = new Label("Nenhuma solicitação relacionada. Crie uma para encaminhar parte do trabalho a outra pessoa ou área.");
+            Label empty = new Label(RequestMsg.get("REQO_NoRelated"));
             empty.setStyle("display:block; font-size:13px; color:#94A3B8; font-style:italic;");
             summaryView.appendChild(empty);
             return;
@@ -1865,7 +1871,7 @@ public class WRequestForm extends ADForm {
         Div row = new Div();
         row.setStyle("display:flex; align-items:center; gap:10px; border:1px solid #E2E8F0; border-left:3px solid " + kc
                 + "; border-radius:10px; padding:9px 12px; background:#FFFFFF; cursor:pointer;");
-        row.setTooltiptext("Abrir solicitação #" + k.getDocumentNo());
+        row.setTooltiptext(RequestMsg.get("REQO_OpenRequestNo", k.getDocumentNo()));
         Div dot = new Div();
         dot.setStyle("width:8px; height:8px; border-radius:50%; flex:none; background:" + kc + ";");
         row.appendChild(dot);
@@ -1875,7 +1881,7 @@ public class WRequestForm extends ADForm {
         txt.setStyle("flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;");
         Label num = new Label("#" + k.getDocumentNo() + "  ");
         num.setStyle("font-size:11px; font-weight:700; color:#94A3B8;");
-        Label tl = new Label(nz(ktitle, "(sem título)"));
+        Label tl = new Label(nz(ktitle, RequestMsg.get("REQO_NoTitle")));
         tl.setStyle("font-size:13px; font-weight:600; color:#0F172A;");
         txt.appendChild(num);
         txt.appendChild(tl);
@@ -1894,7 +1900,7 @@ public class WRequestForm extends ADForm {
         if (kowner > 0) {
             row.appendChild(avatarSmall(userName.getOrDefault(kowner, resolveUserName(kowner))));
         } else if (k.getAD_Role_ID() > 0) {
-            Label rl = new Label(roleName.getOrDefault(k.getAD_Role_ID(), "Papel"));
+            Label rl = new Label(roleName.getOrDefault(k.getAD_Role_ID(), Msg.getElement(Env.getCtx(), "AD_Role_ID")));
             rl.setStyle("font-size:11px; color:#64748B; flex:none;");
             row.appendChild(rl);
         }
@@ -1911,7 +1917,7 @@ public class WRequestForm extends ADForm {
      *  Cria uma relacionada ligada por R_RequestRelated_ID, herdando tipo/org da origem. */
     private void showNewSubdemandModal(MRequest parent) {
         Window dlg = new Window();
-        dlg.setTitle("Nova solicitação relacionada a #" + parent.getDocumentNo());
+        dlg.setTitle(RequestMsg.get("REQO_NewRelatedTitle", parent.getDocumentNo()));
         dlg.setWidth("460px");
         dlg.setBorder("normal");
         dlg.setClosable(true);
@@ -1920,7 +1926,7 @@ public class WRequestForm extends ADForm {
         Div body = new Div();
         body.setStyle("padding:16px 18px; display:flex; flex-direction:column; gap:10px;");
 
-        Label tl = new Label("Título");
+        Label tl = new Label(Msg.getElement(Env.getCtx(), "Title"));
         tl.setStyle("font-size:13px; font-weight:600; color:#334155;");
         body.appendChild(tl);
         Textbox title = new Textbox();
@@ -1928,7 +1934,7 @@ public class WRequestForm extends ADForm {
         title.setStyle("padding:9px 11px; border:1px solid #CBD5E1; border-radius:8px; box-sizing:border-box;");
         body.appendChild(title);
 
-        Label dl = new Label("Descrição");
+        Label dl = new Label(Msg.getElement(Env.getCtx(), "Description"));
         dl.setStyle("font-size:13px; font-weight:600; color:#334155; margin-top:4px;");
         body.appendChild(dl);
         Textbox descr = new Textbox();
@@ -1938,18 +1944,18 @@ public class WRequestForm extends ADForm {
         descr.setStyle("padding:9px 11px; border:1px solid #CBD5E1; border-radius:8px; box-sizing:border-box;");
         body.appendChild(descr);
 
-        Label al = new Label("Atribuir a — pessoa ou perfil");
+        Label al = new Label(RequestMsg.get("REQO_AssignToPersonOrRole"));
         al.setStyle("font-size:13px; font-weight:600; color:#334155; margin-top:4px;");
         body.appendChild(al);
         Div assignRow = new Div();
         assignRow.setStyle("display:flex; gap:8px;");
         Combobox personCb = new Combobox();
-        personCb.setPlaceholder("Pessoa…");
+        personCb.setPlaceholder(RequestMsg.get("REQO_PersonPlaceholder"));
         personCb.setStyle("flex:1;");
         for (MUser u : owners()) personCb.appendItem(u.getName());
         assignRow.appendChild(personCb);
         Combobox roleCb = new Combobox();
-        roleCb.setPlaceholder("Perfil…");
+        roleCb.setPlaceholder(RequestMsg.get("REQO_RolePlaceholder"));
         roleCb.setStyle("flex:1;");
         for (Map.Entry<Integer, String> e : roleName.entrySet()) roleCb.appendItem(e.getValue());
         assignRow.appendChild(roleCb);
@@ -1957,11 +1963,11 @@ public class WRequestForm extends ADForm {
 
         Div btns = new Div();
         btns.setStyle("display:flex; justify-content:flex-end; gap:8px; margin-top:8px;");
-        Button cancel = new Button("Cancelar");
+        Button cancel = new Button(RequestMsg.get("REQO_Cancel"));
         cancel.setStyle("background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; border-radius:8px; padding:8px 16px; cursor:pointer;");
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
         btns.appendChild(cancel);
-        Button ok = new Button("Criar relacionada");
+        Button ok = new Button(RequestMsg.get("REQO_CreateRelated"));
         ok.setStyle("background:#9A1AE9; color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
         ok.addEventListener(Events.ON_CLICK, e -> {
             String t = title.getValue();
@@ -1998,8 +2004,8 @@ public class WRequestForm extends ADForm {
             refreshCurrentView();
             onSelectRequest(parent.get_ID()); // recarrega mãe → a nova filha aparece na lista
         } catch (Exception ex) {
-            log.severe("Falha ao criar solicitação relacionada: " + ex.getMessage());
-            Messagebox.showDialog("Falha ao criar solicitação relacionada: " + ex.getMessage(), "Erro",
+            log.severe("Failed to create related request: " + ex.getMessage());
+            Messagebox.showDialog(RequestMsg.get("REQO_CreateRelatedFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"),
                     Messagebox.OK, Messagebox.ERROR);
         }
     }
@@ -2008,10 +2014,10 @@ public class WRequestForm extends ADForm {
      *  no histórico pro responsável anterior enxergar quem tomou e por quê. */
     private void showAssumeModal(MRequest r) {
         int prevOwner = r.getSalesRep_ID();
-        String prevName = prevOwner > 0 ? userName.getOrDefault(prevOwner, resolveUserName(prevOwner)) : "ninguém";
+        String prevName = prevOwner > 0 ? userName.getOrDefault(prevOwner, resolveUserName(prevOwner)) : RequestMsg.get("REQO_Nobody");
 
         Window dlg = new Window();
-        dlg.setTitle("Assumir a responsabilidade de #" + r.getDocumentNo());
+        dlg.setTitle(RequestMsg.get("REQO_AssumeTitle", r.getDocumentNo()));
         dlg.setWidth("460px");
         dlg.setBorder("normal");
         dlg.setClosable(true);
@@ -2020,29 +2026,28 @@ public class WRequestForm extends ADForm {
         Div body = new Div();
         body.setStyle("padding:16px 18px; display:flex; flex-direction:column; gap:10px;");
 
-        Label ctx = new Label("Responsável atual: " + prevName
-                + ". Você passará a ser o responsável desta solicitação.");
+        Label ctx = new Label(RequestMsg.get("REQO_AssumeContext", prevName));
         ctx.setStyle("font-size:13px; color:#475569; line-height:1.4;");
         body.appendChild(ctx);
 
-        Label jl = new Label("Justificativa");
+        Label jl = new Label(RequestMsg.get("REQO_Justification"));
         jl.setStyle("font-size:13px; font-weight:600; color:#334155; margin-top:4px;");
         body.appendChild(jl);
         Textbox reason = new Textbox();
         reason.setMultiline(true);
         reason.setRows(3);
         reason.setWidth("100%");
-        reason.setPlaceholder("Por que você está assumindo? (obrigatório)");
+        reason.setPlaceholder(RequestMsg.get("REQO_AssumeReasonPlaceholder"));
         reason.setStyle("padding:9px 11px; border:1px solid #CBD5E1; border-radius:8px; box-sizing:border-box;");
         body.appendChild(reason);
 
         Div btns = new Div();
         btns.setStyle("display:flex; justify-content:flex-end; gap:8px; margin-top:8px;");
-        Button cancel = new Button("Cancelar");
+        Button cancel = new Button(RequestMsg.get("REQO_Cancel"));
         cancel.setStyle("background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; border-radius:8px; padding:8px 16px; cursor:pointer;");
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
         btns.appendChild(cancel);
-        Button ok = new Button("Assumir");
+        Button ok = new Button(RequestMsg.get("REQO_Assume"));
         ok.setStyle("background:#9A1AE9; color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
         ok.addEventListener(Events.ON_CLICK, e -> {
             String j = reason.getValue();
@@ -2068,13 +2073,13 @@ public class WRequestForm extends ADForm {
             fresh.setSalesRep_ID(me);
             fresh.saveEx();
             MRequestUpdate u = new MRequestUpdate(fresh);
-            u.setResult("Assumiu a responsabilidade (antes: " + prevName + ") — " + justification);
+            u.setResult(RequestMsg.get("REQO_AssumedNote", prevName, justification));
             u.saveEx();
             refreshCurrentView();            // responsável mudou → reflete na lista/board
             onSelectRequest(fresh.get_ID()); // recarrega detalhe + timeline
         } catch (Exception ex) {
-            log.severe("Falha ao assumir solicitação: " + ex.getMessage());
-            Messagebox.showDialog("Falha ao assumir solicitação: " + ex.getMessage(), "Erro",
+            log.severe("Failed to take over request: " + ex.getMessage());
+            Messagebox.showDialog(RequestMsg.get("REQO_AssumeFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"),
                     Messagebox.OK, Messagebox.ERROR);
         }
     }
@@ -2111,11 +2116,11 @@ public class WRequestForm extends ADForm {
         Div nav = new Div();
         nav.setStyle("display:inline-flex; align-items:center; gap:4px; flex:none;");
         final int fidx = idx;
-        nav.appendChild(navArrow("◀", "Anterior na lista", idx > 0, () -> gotoListIndex(fidx - 1)));
+        nav.appendChild(navArrow("◀", RequestMsg.get("REQO_PreviousInList"), idx > 0, () -> gotoListIndex(fidx - 1)));
         Label pos = new Label(idx >= 0 ? (idx + 1) + " / " + size : "—");
         pos.setStyle("font-size:11px; font-weight:700; color:#94A3B8; min-width:40px; text-align:center;");
         nav.appendChild(pos);
-        nav.appendChild(navArrow("▶", "Próxima na lista", idx >= 0 && idx < size - 1, () -> gotoListIndex(fidx + 1)));
+        nav.appendChild(navArrow("▶", RequestMsg.get("REQO_NextInList"), idx >= 0 && idx < size - 1, () -> gotoListIndex(fidx + 1)));
         return nav;
     }
 
@@ -2194,11 +2199,11 @@ public class WRequestForm extends ADForm {
     private String confidentialDescriptive(String ct) {
         if (Util.isEmpty(ct, true)) ct = "A";
         switch (ct) {
-            case "A": return "Público · todos os envolvidos";
-            case "C": return "Parceiro · cliente/parceiro e equipe";
-            case "I": return "Interno · só a equipe";
-            case "P": return "Privado · só participantes diretos";
-            default:  return confidentialLabelByValue.getOrDefault(ct, "Público");
+            case "A": return RequestMsg.get("REQO_VisibilityPublic");
+            case "C": return RequestMsg.get("REQO_VisibilityPartner");
+            case "I": return RequestMsg.get("REQO_VisibilityInternal");
+            case "P": return RequestMsg.get("REQO_VisibilityPrivate");
+            default:  return confidentialLabelByValue.getOrDefault(ct, RequestMsg.get("REQO_ConfidentialPublic"));
         }
     }
 
@@ -2208,27 +2213,21 @@ public class WRequestForm extends ADForm {
     private void renderRelatedLinks(MRequest r) {
         List<int[]> links = new ArrayList<>();            // {tableId, recordId}
         List<String> labels = new ArrayList<>();
-        relAdd(links, labels, "Parceiro", "C_BPartner", r.get_ValueAsInt("C_BPartner_ID"));
-        relAdd(links, labels, "Contato",  "AD_User",    r.get_ValueAsInt("AD_User_ID"));
-        relAdd(links, labels, "Projeto",  "C_Project",  r.get_ValueAsInt("C_Project_ID"));
-        relAdd(links, labels, "Pedido",   "C_Order",    r.get_ValueAsInt("C_Order_ID"));
-        relAdd(links, labels, "Fatura",   "C_Invoice",  r.get_ValueAsInt("C_Invoice_ID"));
-        relAdd(links, labels, "Pagamento","C_Payment",  r.get_ValueAsInt("C_Payment_ID"));
-        relAdd(links, labels, "Remessa",  "M_InOut",    r.get_ValueAsInt("M_InOut_ID"));
-        relAdd(links, labels, "Produto",  "M_Product",  r.get_ValueAsInt("M_Product_ID"));
-        relAdd(links, labels, "Ativo",    "A_Asset",    r.get_ValueAsInt("A_Asset_ID"));
-        relAdd(links, labels, "Atividade","C_Activity", r.get_ValueAsInt("C_Activity_ID"));
-        relAdd(links, labels, "Campanha", "C_Campaign", r.get_ValueAsInt("C_Campaign_ID"));
+        // rótulo = nome do elemento da FK no core (já traduzido)
+        for (String fk : new String[]{ "C_BPartner_ID", "AD_User_ID", "C_Project_ID", "C_Order_ID", "C_Invoice_ID",
+                "C_Payment_ID", "M_InOut_ID", "M_Product_ID", "A_Asset_ID", "C_Activity_ID", "C_Campaign_ID" })
+            relAdd(links, labels, Msg.getElement(Env.getCtx(), fk), fk.substring(0, fk.length() - 3), r.get_ValueAsInt(fk));
         // par genérico Tabela / ID do Registro
         int gTableId = r.get_ValueAsInt("AD_Table_ID"), gRecId = r.get_ValueAsInt("Record_ID");
         if (gTableId > 0 && gRecId > 0) {
             MTable gt = MTable.get(Env.getCtx(), gTableId);
             links.add(new int[]{ gTableId, gRecId });
-            labels.add(relLabel("Registro", gt != null ? gt.getTableName() : null, gRecId, "Registro"));
+            String recLbl = RequestMsg.get("REQO_Record");
+            labels.add(relLabel(recLbl, gt != null ? gt.getTableName() : null, gRecId, recLbl));
         }
         if (links.isEmpty()) return;
 
-        Label hd = new Label("RELACIONADOS");
+        Label hd = new Label(RequestMsg.get("REQO_LinkedRecordsHeader"));
         hd.setStyle("display:block; font-size:11px; font-weight:800; color:#94A3B8; letter-spacing:1px; margin:4px 0 8px;");
         summaryView.appendChild(hd);
         Div row = new Div();
@@ -2239,7 +2238,7 @@ public class WRequestForm extends ADForm {
             Button chip = new Button(labels.get(i));
             chip.setStyle("background:#F8FAFC; color:#334155; border:1px solid #E2E8F0; border-radius:999px; "
                     + "padding:5px 13px; font-size:12px; font-weight:600; cursor:pointer;");
-            chip.setTooltiptext("Abrir na janela nativa ↗");
+            chip.setTooltiptext(RequestMsg.get("REQO_OpenInNativeWindow"));
             chip.addEventListener(Events.ON_CLICK, e -> smartZoom(tableId, recId));
             row.appendChild(chip);
         }
@@ -2318,7 +2317,7 @@ public class WRequestForm extends ADForm {
         Div body = new Div();
         body.setStyle("padding:16px 18px; display:flex; flex-direction:column; gap:10px;");
         boolean reasonRequired = !Util.isEmpty(prompt, true);
-        Label rl = new Label(reasonRequired ? prompt : (createsChild ? "O que será pedido?" : "Observação (opcional)"));
+        Label rl = new Label(reasonRequired ? prompt : (createsChild ? RequestMsg.get("REQO_WhatWillBeAsked") : RequestMsg.get("REQO_NoteOptional")));
         rl.setStyle("font-size:13px; font-weight:600; color:#334155;");
         body.appendChild(rl);
         Textbox reason = new Textbox();
@@ -2330,7 +2329,7 @@ public class WRequestForm extends ADForm {
 
         final Combobox respCombo;
         if (needsRouting) {
-            Label dl = new Label(createsChild ? "Atribuir relacionada a" : "Novo responsável");
+            Label dl = new Label(createsChild ? RequestMsg.get("REQO_AssignRelatedTo") : RequestMsg.get("REQO_NewResponsible"));
             dl.setStyle("font-size:13px; font-weight:600; color:#334155; margin-top:4px;");
             body.appendChild(dl);
             respCombo = new Combobox();
@@ -2343,11 +2342,11 @@ public class WRequestForm extends ADForm {
 
         Div btns = new Div();
         btns.setStyle("display:flex; justify-content:flex-end; gap:8px; margin-top:8px;");
-        Button cancel = new Button("Cancelar");
+        Button cancel = new Button(RequestMsg.get("REQO_Cancel"));
         cancel.setStyle("background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; border-radius:8px; padding:8px 16px; cursor:pointer;");
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
         btns.appendChild(cancel);
-        Button ok = new Button("Confirmar");
+        Button ok = new Button(RequestMsg.get("REQO_Confirm"));
         ok.setStyle("background:#9A1AE9; color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
         ok.addEventListener(Events.ON_CLICK, e -> {
             String note = reason.getValue();
@@ -2376,8 +2375,8 @@ public class WRequestForm extends ADForm {
             refreshCurrentView();   // status pode ter mudado (ex.: encerrou → some da lista/board)
             offerOpenCreated(res[0]); // Fase D: se a ação criou um registro, oferece abri-lo
         } catch (Exception ex) {
-            Messagebox.showDialog("Nao foi possivel executar a acao: " + ex.getMessage(),
-                    "Erro", Messagebox.OK, Messagebox.ERROR);
+            Messagebox.showDialog(RequestMsg.get("REQO_ActionFailed", ex.getMessage()),
+                    Msg.getMsg(Env.getCtx(), "Error"), Messagebox.OK, Messagebox.ERROR);
         }
     }
 
@@ -2386,7 +2385,7 @@ public class WRequestForm extends ADForm {
     private void offerOpenCreated(org.riskora.request.engine.ActionResult r) {
         if (r == null || !r.hasCreatedRecord()) return;
         final int tid = r.getCreatedTableId(), rid = r.getCreatedRecordId();
-        org.zkoss.zul.Messagebox.show("A ação criou um registro. Deseja abri-lo na janela nativa?", "Registro criado",
+        org.zkoss.zul.Messagebox.show(RequestMsg.get("REQO_OpenCreatedRecord"), RequestMsg.get("REQO_RecordCreated"),
                 org.zkoss.zul.Messagebox.OK | org.zkoss.zul.Messagebox.CANCEL, org.zkoss.zul.Messagebox.INFORMATION,
                 (org.zkoss.zk.ui.event.EventListener<org.zkoss.zk.ui.event.Event>) e -> {
                     if (org.zkoss.zul.Messagebox.ON_OK.equals(e.getName())) AEnv.zoom(tid, rid);
@@ -2421,7 +2420,7 @@ public class WRequestForm extends ADForm {
             return Long.compare(ta, tb);
         });
         if (feed.isEmpty()) {
-            Label empty = new Label("Sem atividade ainda.");
+            Label empty = new Label(RequestMsg.get("REQO_NoActivityYet"));
             empty.setStyle("color:#94A3B8; font-size:13px;");
             iterationsBox.appendChild(empty);
             return;
@@ -2465,9 +2464,9 @@ public class WRequestForm extends ADForm {
         if (canZoom) {
             Div zsp = new Div(); zsp.setStyle("flex:1;"); hdr.appendChild(zsp);
             final int updId = u.getR_RequestUpdate_ID();
-            Label zoomUpd = new Label("abrir ↗");
+            Label zoomUpd = new Label(RequestMsg.get("REQO_OpenLink"));
             zoomUpd.setStyle("font-size:10px; font-weight:700; color:#64748B; cursor:pointer;");
-            zoomUpd.setTooltiptext("Abrir esta atualização na janela nativa (aba de Atualização)");
+            zoomUpd.setTooltiptext(RequestMsg.get("REQO_OpenUpdateTooltip"));
             zoomUpd.addEventListener(Events.ON_CLICK, e -> AEnv.zoom(X_R_RequestUpdate.Table_ID, updId));
             hdr.appendChild(zoomUpd);
         }
@@ -2552,15 +2551,15 @@ public class WRequestForm extends ADForm {
 
     private String feedLabel(String col) {
         switch (col) {
-            case "R_Status_ID": return "Status";
-            case "SalesRep_ID": return "Responsável";
-            case "AD_Role_ID": return "Papel";
-            case "R_Group_ID": return "Grupo";
-            case "Priority": return "Prioridade";
-            case "ConfidentialType": return "Confidencialidade";
-            case "DateNextAction": return "Próxima ação";
-            case "StartDate": return "Início";
-            case "DateCompletePlan": return "Conclusão planejada";
+            case "R_Status_ID":
+            case "AD_Role_ID":
+            case "R_Group_ID":
+            case "Priority": return Msg.getElement(Env.getCtx(), col);
+            case "SalesRep_ID": return RequestMsg.get("REQO_Responsible");
+            case "ConfidentialType": return RequestMsg.get("REQO_Confidentiality");
+            case "DateNextAction": return RequestMsg.get("REQO_NextAction");
+            case "StartDate": return RequestMsg.get("REQO_StartDate");
+            case "DateCompletePlan": return RequestMsg.get("REQO_PlannedCompletion");
             default: return col;
         }
     }
@@ -2622,8 +2621,8 @@ public class WRequestForm extends ADForm {
     private MRequest loadCurrentRequest() {
         MRequest r = new MRequest(Env.getCtx(), currentRequestId, null);
         if (r.get_ID() != currentRequestId) {
-            Messagebox.showDialog("Esta solicitação não existe mais (pode ter sido removida). A lista será atualizada.",
-                    "Solicitação não encontrada", Messagebox.OK, Messagebox.EXCLAMATION);
+            Messagebox.showDialog(RequestMsg.get("REQO_RequestNoLongerExists"),
+                    RequestMsg.get("REQO_RequestUnavailable"), Messagebox.OK, Messagebox.EXCLAMATION);
             currentRequestId = 0;
             reloadList();
             onNew();
@@ -2635,13 +2634,13 @@ public class WRequestForm extends ADForm {
     private void onSave() {
         String summary = summaryBox.getValue();
         if (Util.isEmpty(summary, true)) {
-            Messagebox.showDialog("Descreva a solicitação antes de salvar.", "Campo obrigatório",
+            Messagebox.showDialog(RequestMsg.get("REQO_DescribeBeforeSave"), RequestMsg.get("REQO_RequiredField"),
                     Messagebox.OK, Messagebox.EXCLAMATION);
             return;
         }
         int typeId = typeByName.getOrDefault(valOf(typeCombo), 0);
         if (typeId <= 0) {
-            Messagebox.showDialog("Selecione o tipo da solicitação.", "Campo obrigatório",
+            Messagebox.showDialog(RequestMsg.get("REQO_SelectRequestType"), RequestMsg.get("REQO_RequiredField"),
                     Messagebox.OK, Messagebox.EXCLAMATION);
             return;
         }
@@ -2683,10 +2682,10 @@ public class WRequestForm extends ADForm {
             refreshCurrentView(); // refresca lista OU kanban (antes só lista — board ficava velho)
             selectListRow(currentRequestId);
             onSelectRequest(currentRequestId);
-            Messagebox.showDialog("Solicitação salva.", "OK", Messagebox.OK, Messagebox.INFORMATION);
+            Messagebox.showDialog(RequestMsg.get("REQO_RequestSaved"), "OK", Messagebox.OK, Messagebox.INFORMATION);
         } catch (Exception ex) {
-            log.severe("Falha ao salvar solicitação: " + ex.getMessage());
-            Messagebox.showDialog("Falha ao salvar: " + ex.getMessage(), "Erro",
+            log.severe("Failed to save request: " + ex.getMessage());
+            Messagebox.showDialog(RequestMsg.get("REQO_SaveFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"),
                     Messagebox.OK, Messagebox.ERROR);
         }
     }
@@ -2699,7 +2698,7 @@ public class WRequestForm extends ADForm {
             MRequest r = loadCurrentRequest();
             if (r == null) return; // demanda removida
             MRequestUpdate u = new MRequestUpdate(r);
-            u.setResult(Util.isEmpty(note, true) ? "(anexos)" : note.trim());
+            u.setResult(Util.isEmpty(note, true) ? RequestMsg.get("REQO_AttachmentsOnlyNote") : note.trim());
             String conf = confidentialValueByLabel.get(valOf(noteConfidentialCombo));
             if (conf != null) u.setConfidentialTypeEntry(conf);
             u.saveEx();
@@ -2710,8 +2709,8 @@ public class WRequestForm extends ADForm {
             noteInput.setValue("");
             loadIterations(new MRequest(Env.getCtx(), currentRequestId, null));
         } catch (Exception ex) {
-            log.severe("Falha ao adicionar nota: " + ex.getMessage());
-            Messagebox.showDialog("Falha ao adicionar nota: " + ex.getMessage(), "Erro",
+            log.severe("Failed to add note: " + ex.getMessage());
+            Messagebox.showDialog(RequestMsg.get("REQO_AddNoteFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"),
                     Messagebox.OK, Messagebox.ERROR);
         }
     }
@@ -2729,8 +2728,8 @@ public class WRequestForm extends ADForm {
                 for (Media m : mediasOf(ue)) attachMediaTo(MRequest.Table_ID, currentRequestId, r.get_UUID(), m);
                 refreshReqChips();
             } catch (Exception ex) {
-                log.severe("Falha ao anexar na solicitação: " + ex.getMessage());
-                Messagebox.showDialog("Falha ao anexar: " + ex.getMessage(), "Erro", Messagebox.OK, Messagebox.ERROR);
+                log.severe("Failed to attach to request: " + ex.getMessage());
+                Messagebox.showDialog(RequestMsg.get("REQO_AttachFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"), Messagebox.OK, Messagebox.ERROR);
             }
         } else {
             for (Media m : mediasOf(ue)) pendingReqMedia.add(m);
@@ -2806,13 +2805,13 @@ public class WRequestForm extends ADForm {
                     + "background:#EEF2FF; border:1px solid #C7D2FE; border-radius:999px; font-size:12px;");
             Label name = new Label(entry.getName());
             name.setStyle("color:#3730A3; cursor:pointer; text-decoration:underline;");
-            name.setTooltiptext("Pré-visualizar " + entry.getName());
+            name.setTooltiptext(RequestMsg.get("REQO_PreviewFile", entry.getName()));
             name.addEventListener(Events.ON_CLICK, e -> openAttachmentPreview(tableId, recordId, idx));
             chip.appendChild(name);
             if (allowDelete) {
                 Label x = new Label("✕");
                 x.setStyle("color:#94A3B8; font-weight:700; cursor:pointer;");
-                x.setTooltiptext("Remover");
+                x.setTooltiptext(RequestMsg.get("REQO_Remove"));
                 x.addEventListener(Events.ON_CLICK, e -> deleteAttachment(tableId, recordId, idx));
                 chip.appendChild(x);
             }
@@ -2845,8 +2844,8 @@ public class WRequestForm extends ADForm {
             AMedia media = new AMedia(entry.getName(), null, ctype, entry.getData());
             Filedownload.save(media);
         } catch (Exception ex) {
-            log.severe("Falha ao abrir anexo: " + ex.getMessage());
-            Messagebox.showDialog("Falha ao abrir anexo: " + ex.getMessage(), "Erro", Messagebox.OK, Messagebox.ERROR);
+            log.severe("Failed to open attachment: " + ex.getMessage());
+            Messagebox.showDialog(RequestMsg.get("REQO_OpenAttachmentFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"), Messagebox.OK, Messagebox.ERROR);
         }
     }
 
@@ -2865,7 +2864,7 @@ public class WRequestForm extends ADForm {
         dlg.setBorder("normal");
         dlg.setClosable(true);
         dlg.setSizable(true);
-        dlg.setTitle("Anexo");
+        dlg.setTitle(RequestMsg.get("REQO_Attachment"));
 
         Div wrap = new Div();
         wrap.setStyle("display:flex; flex-direction:column; height:100%; box-sizing:border-box;");
@@ -2876,11 +2875,11 @@ public class WRequestForm extends ADForm {
         bar.appendChild(title);
         final String arrowStyle = "background:#FFFFFF; color:#334155; border:1px solid #E2E8F0; "
                 + "border-radius:7px; padding:4px 10px; font-size:12px; cursor:pointer;";
-        final Button prev = new Button("◀"); prev.setStyle(arrowStyle); prev.setTooltiptext("Anterior");
+        final Button prev = new Button("◀"); prev.setStyle(arrowStyle); prev.setTooltiptext(RequestMsg.get("REQO_Previous"));
         final Label count = new Label();
         count.setStyle("font-size:11px; font-weight:700; color:#94A3B8; min-width:42px; text-align:center;");
-        final Button next = new Button("▶"); next.setStyle(arrowStyle); next.setTooltiptext("Próximo");
-        final Button dl = new Button("Baixar");
+        final Button next = new Button("▶"); next.setStyle(arrowStyle); next.setTooltiptext(RequestMsg.get("REQO_Next"));
+        final Button dl = new Button(RequestMsg.get("REQO_Download"));
         dl.setStyle("background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; border-radius:8px; padding:5px 14px; font-size:12px; font-weight:600; cursor:pointer;");
         dl.addEventListener(Events.ON_CLICK, e -> downloadEntry(entries[cur[0]]));
         if (entries.length > 1) { bar.appendChild(prev); bar.appendChild(count); bar.appendChild(next); }
@@ -2908,7 +2907,7 @@ public class WRequestForm extends ADForm {
             } else {
                 Div fb = new Div();
                 fb.setStyle("color:#CBD5E1; text-align:center; padding:30px; font-size:13px;");
-                fb.appendChild(new Label("Sem pré-visualização para este tipo de arquivo. Use \"Baixar\"."));
+                fb.appendChild(new Label(RequestMsg.get("REQO_NoPreview", RequestMsg.get("REQO_Download"))));
                 stage.appendChild(fb);
             }
         };
@@ -2930,8 +2929,8 @@ public class WRequestForm extends ADForm {
             if (tableId == MRequest.Table_ID) refreshReqChips();
             else loadIterations(new MRequest(Env.getCtx(), currentRequestId, null));
         } catch (Exception ex) {
-            log.severe("Falha ao remover anexo: " + ex.getMessage());
-            Messagebox.showDialog("Falha ao remover anexo: " + ex.getMessage(), "Erro", Messagebox.OK, Messagebox.ERROR);
+            log.severe("Failed to remove attachment: " + ex.getMessage());
+            Messagebox.showDialog(RequestMsg.get("REQO_RemoveAttachmentFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"), Messagebox.OK, Messagebox.ERROR);
         }
     }
 
@@ -3014,7 +3013,7 @@ public class WRequestForm extends ADForm {
     private String priorityLabelOf(String value) {
         for (Map.Entry<String, String> e : priorityByLabel.entrySet())
             if (e.getValue().equals(value)) return e.getKey();
-        return "Média";
+        return MRefList.getListName(Env.getCtx(), X_R_Request.PRIORITY_AD_Reference_ID, X_R_Request.PRIORITY_Medium);
     }
 
     private void selectListRow(int requestId) {

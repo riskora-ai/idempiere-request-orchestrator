@@ -34,7 +34,9 @@ public final class RkMath {
 
     private static BigDecimal bd(Object o) {
         if (o == null) {
-            throw new IllegalArgumentException("operando null em math:* (variável sem valor)");
+            throw new IllegalArgumentException("null operand in math:* (variable without value)");
+
+
         }
         if (o instanceof BigDecimal) {
             return (BigDecimal) o;

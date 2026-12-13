@@ -205,8 +205,10 @@ public final class RkDate {
     }
 
     private static String errMsg(Object value) {
-        return "data inválida em datas:* — valor recebido: "
+        return "invalid date in datas:* — value received: "
                 + (value == null ? "null" : "'" + value + "'")
-                + ". Formatos aceitos: dd/MM/yyyy, yyyy-MM-dd, yyyyMMdd, MM/yyyy, dd/MM/yy, ISO datetime.";
+                + ". Accepted formats: dd/MM/yyyy, yyyy-MM-dd, yyyyMMdd, MM/yyyy, dd/MM/yy, ISO datetime.";
+
+
     }
 }

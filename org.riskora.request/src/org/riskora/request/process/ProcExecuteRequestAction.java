@@ -6,6 +6,7 @@ import org.compiere.process.SvrProcess;
 import org.riskora.request.engine.ActionInput;
 import org.riskora.request.engine.ActionResult;
 import org.riskora.request.engine.OrchestratorEngine;
+import org.riskora.request.i18n.RequestMsg;
 
 /**
  * Processo genérico "Executar Ação da Solicitação" — ponto de entrada único da
@@ -46,9 +47,10 @@ public class ProcExecuteRequestAction extends SvrProcess {
     protected String doIt() throws Exception {
         int reqId = getRecord_ID();
         if (reqId <= 0)
-            throw new AdempiereException("Nenhuma solicitacao selecionada.");
+            throw new AdempiereException(RequestMsg.get("REQO_NoRequestSelected"));
         if (p_RKR_ActionCode == null || p_RKR_ActionCode.isEmpty())
-            throw new AdempiereException("Informe o codigo da acao (RKR_ActionCode).");
+            throw new AdempiereException(RequestMsg.get("REQO_ActionCodeRequired"));
+
 
         ActionInput input = new ActionInput()
                 .setNote(p_Note)

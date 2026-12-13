@@ -10,6 +10,7 @@ import org.compiere.util.CLogger;
 import org.compiere.util.DB;
 import org.compiere.util.Util;
 import org.riskora.request.spi.IRequestAIChooser;
+import org.riskora.request.i18n.RequestMsg;
 
 /**
  * Resolve o responsável de uma solicitação a partir de um papel-pool + modo —
@@ -61,7 +62,7 @@ public final class RequestAssignmentResolver {
         int poolRole = DB.getSQLValueEx(trx,
                 "SELECT COALESCE(AD_Role_ID,0) FROM R_RequestType WHERE R_RequestType_ID=?", typeId);
         if (poolRole <= 0) {
-            log.warning("Auto-atribuição ligada no tipo " + typeId + " mas sem papel-pool (AD_Role_ID)");
+            log.warning("Auto-assign enabled on type " + typeId + " but without a pool role (AD_Role_ID)");
             return false;
         }
         String criteria = DB.getSQLValueString(trx,
@@ -70,9 +71,9 @@ public final class RequestAssignmentResolver {
         if (assignee > 0) {
             r.setSalesRep_ID(assignee);
             r.setAD_Role_ID(poolRole);
-            log.info("Auto-atribuição (tipo " + typeId + (force ? ", pós-classificação" : "") + "): usuário " + assignee);
+            log.info("Auto-assign (type " + typeId + (force ? ", after classification" : "") + "): user " + assignee);
             String nm = DB.getSQLValueString(trx, "SELECT Name FROM AD_User WHERE AD_User_ID=?", assignee);
-            RoutingTrail.append(r, "Responsável: " + (Util.isEmpty(nm, true) ? "#" + assignee : nm) + " (auto)");
+            RoutingTrail.append(r, RequestMsg.get("REQO_TrailResponsible", Util.isEmpty(nm, true) ? "#" + assignee : nm));
             return true;
         }
         return false;
@@ -97,13 +98,13 @@ public final class RequestAssignmentResolver {
                 + " JOIN AD_User u ON u.AD_User_ID=ur.AD_User_ID"
                 + " WHERE ur.AD_Role_ID=? AND ur.IsActive='Y' AND u.IsActive='Y'", poolRoleId);
         if (pool.length == 0) {
-            log.warning("Pool do papel " + poolRoleId + " está vazio — sem auto-atribuição");
+            log.warning("Pool of role " + poolRoleId + " is empty — no auto-assign");
             return 0;
         }
         if (MODE_AI.equals(mode)) {
             int pick = aiPick(pool, criteria, requestContext, ctx, trxName);
             if (pick > 0 && contains(pool, pick)) {
-                log.info("Auto-atribuição IA: usuário " + pick + " (pool papel " + poolRoleId + ")");
+                log.info("AI auto-assign: user " + pick + " (pool role " + poolRoleId + ")");
                 return pick;
             }
             // confiança baixa / IA ausente / erro → round-robin por carga
@@ -144,16 +145,18 @@ public final class RequestAssignmentResolver {
             LinkedHashMap<Integer, String> options = new LinkedHashMap<>();
             for (int uid : pool) {
                 String name = DB.getSQLValueString(trxName, "SELECT Name FROM AD_User WHERE AD_User_ID=?", uid);
-                options.put(uid, (name == null ? "?" : name) + " · " + openLoad(uid, trxName) + " abertas");
+                options.put(uid, (name == null ? "?" : name) + " · " + openLoad(uid, trxName) + " open");
+
             }
-            StringBuilder guidance = new StringBuilder("Escolha o responsável. Equilibre a carga: prefira "
-                    + "quem tem menos solicitações abertas, sem ignorar a adequação ao assunto.");
+            StringBuilder guidance = new StringBuilder("Choose the responsible person. Balance the workload: prefer "
+                    + "whoever has fewer open requests, without ignoring the fit to the subject.");
             if (!Util.isEmpty(criteria, true))
-                guidance.append("\n\nCritério do time para este tipo:\n").append(criteria.trim());
+                guidance.append("\n\nTeam criteria for this type:\n").append(criteria.trim());
             IRequestAIChooser.Result res = ai.choose(options, guidance.toString(), requestContext, "ROUTING", ctx);
             return res == null ? 0 : res.id;
         } catch (Exception ex) {
-            log.warning("IA de atribuição indisponível (fallback round-robin): " + ex.getMessage());
+            log.warning("Assignment AI unavailable (round-robin fallback): " + ex.getMessage());
+
             return 0;
         }
     }

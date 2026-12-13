@@ -75,7 +75,12 @@ INSERT INTO reqo_det (line, type, ad_form_id) SELECT 140, 'X', 1500489; -- Mapa 
 INSERT INTO reqo_det (line, type, ad_menu_id)
 SELECT 140 + 10 * row_number() OVER (ORDER BY AD_Menu_ID), 'M', AD_Menu_ID FROM AD_Menu
  WHERE EntityType='REQO';
+-- 180 mensagens do plugin (AD_Message REQO_*, com as traduções)
+INSERT INTO reqo_det (line, type, ad_table_id, sqlstatement)
+SELECT 180, 'D', AD_Table_ID, 'SELECT * FROM AD_Message WHERE EntityType=''REQO'''
+  FROM AD_Table WHERE TableName='AD_Message';
 -- 190 SysConfig de sistema
+
 INSERT INTO reqo_det (line, type, ad_table_id, sqlstatement)
 SELECT 190, 'D', AD_Table_ID, 'SELECT * FROM AD_SysConfig WHERE AD_Client_ID=0 AND EntityType=''REQO'''
   FROM AD_Table WHERE TableName='AD_SysConfig';

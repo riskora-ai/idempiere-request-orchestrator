@@ -45,6 +45,7 @@ import org.riskora.request.spi.IRequestExpressionEvaluator;
 import org.riskora.request.spi.IRequestGuard;
 import org.riskora.request.spi.IRequestNotifier;
 import org.riskora.request.spi.RequestNotification;
+import org.riskora.request.i18n.RequestMsg;
 
 /**
  * Motor do orquestrador: interpreta a config declarativa em runtime.
@@ -107,9 +108,9 @@ public class OrchestratorEngine {
         Deque<String> stack = ACTION_STACK.get();
         String key = R_Request_ID + ":" + actionCode;
         if (stack.contains(key))
-            throw new AdempiereException("Ciclo de acoes detectado: " + actionCode + " em #" + R_Request_ID);
+            throw new AdempiereException(RequestMsg.get("REQO_ActionCycle", actionCode, R_Request_ID));
         if (stack.size() >= MAX_ACTION_DEPTH)
-            throw new AdempiereException("Cadeia de acoes excedeu " + MAX_ACTION_DEPTH + " niveis");
+            throw new AdempiereException(RequestMsg.get("REQO_ActionChainTooDeep", MAX_ACTION_DEPTH));
         stack.push(key);
         try {
             return doExecuteAction(R_Request_ID, actionCode, input);
@@ -124,9 +125,9 @@ public class OrchestratorEngine {
     static String chainBlockReason(int R_Request_ID, String actionCode) {
         Deque<String> stack = ACTION_STACK.get();
         if (stack.contains(R_Request_ID + ":" + actionCode))
-            return "ciclo (a mesma acao ja esta em execucao nesta cadeia)";
+            return "cycle (the same action is already running in this chain)";
         if (stack.size() >= MAX_ACTION_DEPTH)
-            return "cadeia de acoes no limite de " + MAX_ACTION_DEPTH + " niveis";
+            return "action chain at the limit of " + MAX_ACTION_DEPTH + " levels";
         return null;
     }
 
@@ -136,11 +137,11 @@ public class OrchestratorEngine {
 
         MRequest req = new MRequest(ctx, R_Request_ID, trxName);
         if (req.get_ID() != R_Request_ID)
-            throw new AdempiereException("Solicitacao nao encontrada: " + R_Request_ID);
+            throw new AdempiereException(RequestMsg.get("REQO_RequestNotFound", R_Request_ID));
 
         MRequestTransition tr = OrchestratorService.get().resolveTransition(req, actionCode, trxName);
         if (tr == null)
-            throw new AdempiereException("Acao nao disponivel para esta solicitacao: " + actionCode);
+            throw new AdempiereException(RequestMsg.get("REQO_ActionNotAvailable", actionCode));
 
         List<MRequestEffect> effects = new Query(ctx, MRequestEffect.Table_Name,
                 "RKR_Request_Transition_ID=? AND IsActive='Y'", trxName)
@@ -198,7 +199,7 @@ public class OrchestratorEngine {
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_Validate:
                     break; // já tratado nos guards
                 default:
-                    log.warning("Tipo de efeito desconhecido: " + type);
+                    log.warning("Unknown effect type: " + type);
             }
         }
 
@@ -206,7 +207,8 @@ public class OrchestratorEngine {
         appendTimeline(req, tr, input, childId);
         flushNotifications(); // dispara após o commit (ou já, se autocommit)
 
-        return ActionResult.ok("Acao '" + tr.getName() + "' executada.", childId)
+        return ActionResult.ok(RequestMsg.get("REQO_ActionExecuted", tr.getName()), childId)
+
                 .withCreated(createdTableId, createdRecordId);
     }
 
@@ -222,15 +224,15 @@ public class OrchestratorEngine {
 
         if ("HAS_RESPONSIBLE".equalsIgnoreCase(r)) {
             if (req.getSalesRep_ID() <= 0)
-                block = "Defina um responsável antes de executar esta ação.";
+                block = RequestMsg.get("REQO_GuardNeedsResponsible");
         } else if ("NO_OPEN_CHILDREN".equalsIgnoreCase(r)) {
             if (hasOpenChildren(req))
-                block = "Há solicitações relacionadas ainda em aberto — resolva-as antes.";
+                block = RequestMsg.get("REQO_GuardOpenChildren");
         } else if (r.length() > 10 && "FIELD_SET:".equalsIgnoreCase(r.substring(0, 10))) {
             String col = r.substring(10).trim();
             Object v = req.get_Value(col);
             if (v == null || Util.isEmpty(String.valueOf(v), true))
-                block = "Campo obrigatório não preenchido: " + col;
+                block = RequestMsg.get("REQO_GuardFieldRequired", col);
         } else if (r.length() > 13 && "NO_DUPLICATE:".equalsIgnoreCase(r.substring(0, 13))) {
             block = checkNoDuplicate(req, r.substring(13), trxName);
         } else {
@@ -247,12 +249,12 @@ public class OrchestratorEngine {
             } else {
                 IRequestExpressionEvaluator ev = locateExpressionEvaluator();
                 if (ev == null) {
-                    log.warning("VALIDATE: regra não reconhecida e sem SPI (IRequestGuard/IRequestExpressionEvaluator), ignorada: " + r);
+                    log.warning("VALIDATE: unknown rule and no SPI (IRequestGuard/IRequestExpressionEvaluator), ignored: " + r);
                     return;
                 }
                 Object res = ev.evaluate(req, r, new HashMap<>());
                 if (res == null) { // erro/ausência de avaliação → fail-safe: não bloqueia
-                    log.warning("VALIDATE: expressão não avaliável (ignorada, não bloqueia): " + r);
+                    log.warning("VALIDATE: expression could not be evaluated (ignored, does not block): " + r);
                     return;
                 }
                 boolean ok = (res instanceof Boolean) ? ((Boolean) res).booleanValue()
@@ -260,7 +262,7 @@ public class OrchestratorEngine {
                         || "Y".equalsIgnoreCase(String.valueOf(res).trim());
                 if (ok)
                     return; // condição satisfeita → ação permitida
-                block = "Condição de validação não satisfeita: " + r;
+                block = RequestMsg.get("REQO_GuardConditionFailed", r);
             }
         }
 
@@ -318,7 +320,7 @@ public class OrchestratorEngine {
             if (col.isEmpty())
                 continue;
             if (!col.matches("[A-Za-z0-9_]+")) { // só identificadores — config é de admin, mas defende SQLi
-                log.warning("NO_DUPLICATE: coluna inválida ignorada: " + col);
+                log.warning("NO_DUPLICATE: invalid column ignored: " + col);
                 continue;
             }
             Object v = src.get_Value(col);
@@ -334,7 +336,7 @@ public class OrchestratorEngine {
             return null; // sem chave = não há o que deduplicar
         int n = new Query(src.getCtx(), src.get_TableName(), where.toString(), trxName)
                 .setParameters(params.toArray()).count();
-        return n > 0 ? "Já existe um registro ativo com esta chave." : null;
+        return n > 0 ? RequestMsg.get("REQO_GuardDuplicate") : null;
     }
 
     /**
@@ -354,7 +356,7 @@ public class OrchestratorEngine {
             String col = r.substring(10).trim();
             Object v = src.get_Value(col);
             if (v == null || Util.isEmpty(String.valueOf(v), true))
-                return "Campo obrigatório não preenchido: " + col;
+                return RequestMsg.get("REQO_GuardFieldRequired", col);
         }
         return null; // regra não-nomeada em contexto de PO cru: no-op seguro
     }
@@ -364,7 +366,7 @@ public class OrchestratorEngine {
             IServiceHolder<IRequestGuard> ref = Service.locator().locate(IRequestGuard.class);
             return ref != null ? ref.getService() : null;
         } catch (Throwable ex) {
-            log.warning("Falha ao localizar IRequestGuard: " + ex.getMessage());
+            log.warning("Could not locate IRequestGuard: " + ex.getMessage());
             return null;
         }
     }
@@ -372,7 +374,7 @@ public class OrchestratorEngine {
     private void applySetStatus(MRequest current, MRequestEffect ef) {
         int statusId = ef.getR_Status_ID();
         if (statusId <= 0) {
-            log.warning("SET_STATUS sem R_Status_ID (efeito " + ef.get_ID() + ")");
+            log.warning("SET_STATUS without R_Status_ID (effect " + ef.get_ID() + ")");
             return;
         }
         String scope = ef.getRKR_TargetScope();
@@ -401,7 +403,7 @@ public class OrchestratorEngine {
                 }
                 break;
             default:
-                log.warning("TargetScope desconhecido: " + scope);
+                log.warning("Unknown TargetScope: " + scope);
         }
     }
 
@@ -471,16 +473,14 @@ public class OrchestratorEngine {
     }
 
     private String buildChildSummary(MRequest parent, ActionInput input) {
-        StringBuilder sb = new StringBuilder("Encaminhado de #").append(parent.getDocumentNo());
-        if (!Util.isEmpty(input.getNote(), true))
-            sb.append(" — ").append(input.getNote());
-        return sb.toString();
+        String forwarded = RequestMsg.get("REQO_ForwardedFrom", parent.getDocumentNo());
+        return Util.isEmpty(input.getNote(), true) ? forwarded : forwarded + " — " + input.getNote();
     }
 
     private void applyUpdateField(MRequest target, MRequestEffect ef) {
         String column = ef.getRKR_ColumnName();
         if (Util.isEmpty(column, true)) {
-            log.warning("UPDATE_FIELD sem coluna (efeito " + ef.get_ID() + ")");
+            log.warning("UPDATE_FIELD without column (effect " + ef.get_ID() + ")");
             return;
         }
         target.set_ValueOfColumn(column, ef.getRKR_NewValue());
@@ -506,13 +506,13 @@ public class OrchestratorEngine {
     public int createRecord(PO source, MRequestEffect ef) {
         int targetTableId = ef.get_ValueAsInt("RKR_Target_Table_ID");
         if (targetTableId <= 0) {
-            log.warning("CREATE_RECORD sem RKR_Target_Table_ID (efeito " + ef.get_ID() + ")");
+            log.warning("CREATE_RECORD without RKR_Target_Table_ID (effect " + ef.get_ID() + ")");
             return 0;
         }
         MTable table = MTable.get(ctx, targetTableId);
         PO target = table != null ? table.getPO(0, trxName) : null;
         if (target == null) {
-            log.warning("CREATE_RECORD: tabela alvo inválida " + targetTableId);
+            log.warning("CREATE_RECORD: invalid target table " + targetTableId);
             return 0;
         }
         if (source != null && target.get_ColumnIndex("AD_Org_ID") >= 0)
@@ -575,7 +575,7 @@ public class OrchestratorEngine {
         int targetTableId = ef.get_ValueAsInt("RKR_Target_Table_ID");
         String locator = ef.get_ValueAsString("RKR_TargetLocator");
         if (targetTableId <= 0 || Util.isEmpty(locator, true)) {
-            log.warning("UPDATE_RECORD sem RKR_Target_Table_ID/RKR_TargetLocator (efeito " + ef.get_ID() + ")");
+            log.warning("UPDATE_RECORD without RKR_Target_Table_ID/RKR_TargetLocator (effect " + ef.get_ID() + ")");
             return 0;
         }
         MTable table = MTable.get(ctx, targetTableId);
@@ -594,8 +594,8 @@ public class OrchestratorEngine {
             appendUpdateNote(target, note);
             count++;
         }
-        log.info("UPDATE_RECORD atualizou " + count + " registro(s) de " + table.getTableName()
-                + " (efeito " + ef.get_ID() + ")");
+        log.info("UPDATE_RECORD updated " + count + " record(s) of " + table.getTableName()
+                + " (effect " + ef.get_ID() + ")");
         return count;
     }
 
@@ -629,7 +629,7 @@ public class OrchestratorEngine {
     int runAction(PO source, MRequestEffect ef, boolean fromTrigger) {
         String actionCode = ef.getTargetActionCode();
         if (Util.isEmpty(actionCode, true)) {
-            log.warning("RUN_ACTION sem RKR_TargetActionCode (efeito " + ef.get_ID() + ")");
+            log.warning("RUN_ACTION without RKR_TargetActionCode (effect " + ef.get_ID() + ")");
             return 0;
         }
         actionCode = actionCode.trim();
@@ -638,15 +638,14 @@ public class OrchestratorEngine {
         for (MRequest target : resolveRunActionTargets(source, ef, fromTrigger)) {
             String chainBlock = chainBlockReason(target.get_ID(), actionCode);
             if (chainBlock != null) {
-                log.warning("RUN_ACTION " + actionCode + " em #" + target.getDocumentNo() + " pulada: " + chainBlock);
+                log.warning("RUN_ACTION " + actionCode + " on #" + target.getDocumentNo() + " skipped: " + chainBlock);
                 continue;
             }
             if (OrchestratorService.get().resolveTransition(target, actionCode, trxName) == null) {
-                appendRequestNote(target, "[Acao " + actionCode + " ignorada] nao disponivel no status atual"
-                        + " (disparada por " + origin + ")");
+                appendRequestNote(target, RequestMsg.get("REQO_RunActionSkipped", actionCode, origin));
                 continue;
             }
-            ActionInput in = new ActionInput().setNote("disparada por " + origin);
+            ActionInput in = new ActionInput().setNote(RequestMsg.get("REQO_TriggeredBy", origin));
             if (!fromTrigger) {
                 new OrchestratorEngine(ctx, trxName).executeAction(target.get_ID(), actionCode, in);
                 done++;
@@ -663,20 +662,19 @@ public class OrchestratorEngine {
                 done++;
             } catch (Exception ex) {
                 String msg = ex.getLocalizedMessage();
-                log.warning("RUN_ACTION " + actionCode + " falhou em #" + target.getDocumentNo() + ": " + msg);
+                log.warning("RUN_ACTION " + actionCode + " failed on #" + target.getDocumentNo() + ": " + msg);
                 if (sp != null) {
                     try {
                         trx.rollback(sp); // desfaz só o que a ação do alvo aplicou
                     } catch (Exception rb) {
                         // não dá pra isolar: re-lança pra não deixar efeito pela metade
-                        throw new AdempiereException("RUN_ACTION " + actionCode
-                                + " falhou e nao foi possivel desfazer: " + msg, ex);
+                        throw new AdempiereException(RequestMsg.get("REQO_RunActionRollbackFailed", actionCode, msg), ex);
                     }
                 } else if (trx == null) {
-                    log.warning("RUN_ACTION sem trx: efeitos parciais podem ter ficado em #" + target.getDocumentNo());
+                    log.warning("RUN_ACTION without trx: partial effects may remain on #" + target.getDocumentNo());
                 }
                 appendRequestNote(new MRequest(ctx, target.get_ID(), trxName),
-                        "[Acao " + actionCode + " nao aplicada] " + msg + " (disparada por " + origin + ")");
+                        RequestMsg.get("REQO_RunActionFailed", actionCode, msg, origin));
             }
         }
         return done;
@@ -708,7 +706,7 @@ public class OrchestratorEngine {
             MRequest asReq = source.get_Table_ID() == MRequest.Table_ID
                     ? new MRequest(ctx, source.get_ID(), trxName) : null;
             if (asReq == null || asReq.get_ID() <= 0) {
-                log.warning("RUN_ACTION escopo " + scope + " exige origem R_Request (efeito " + ef.get_ID() + ")");
+                log.warning("RUN_ACTION scope " + scope + " requires an R_Request source (effect " + ef.get_ID() + ")");
                 return out;
             }
             source = asReq;
@@ -716,7 +714,7 @@ public class OrchestratorEngine {
         MRequest req = (MRequest) source;
         if (X_RKR_Request_Effect.RKR_TARGETSCOPE_Current.equals(scope)) {
             if (!fromTrigger) {
-                log.warning("RUN_ACTION escopo CURRENT numa transicao ignorado (re-entraria na acao em andamento)");
+                log.warning("RUN_ACTION scope CURRENT in a transition ignored (it would re-enter the running action)");
                 return out;
             }
             out.add(req);
@@ -728,7 +726,7 @@ public class OrchestratorEngine {
     /** Rótulo da origem pra timeline: "Solicitacao #123" ou "C_Order #1000456". */
     private String describeOrigin(PO source) {
         if (source instanceof MRequest)
-            return "Solicitacao #" + ((MRequest) source).getDocumentNo();
+            return RequestMsg.get("REQO_RequestNumber", ((MRequest) source).getDocumentNo());
         String dn = source.get_ColumnIndex("DocumentNo") >= 0 ? source.get_ValueAsString("DocumentNo") : null;
         if (Util.isEmpty(dn, true) && source.get_ColumnIndex("Name") >= 0)
             dn = source.get_ValueAsString("Name");
@@ -835,7 +833,7 @@ public class OrchestratorEngine {
                 options.put(id, label);
             }
         } catch (Exception ex) {
-            log.warning("CLASSIFY_AI: falha ao listar tipos (no-op): " + ex.getMessage());
+            log.warning("CLASSIFY_AI: could not list types (no-op): " + ex.getMessage());
             return 0;
         } finally {
             DB.close(rs, ps);
@@ -869,13 +867,13 @@ public class OrchestratorEngine {
                 if (!Util.isEmpty(gName, true)) RoutingTrail.append((MRequest) po, "Grupo: " + gName);
             }
         } catch (Exception ex) {
-            log.warning("CLASSIFY_AI: derivação de grupo falhou (segue só com o tipo): " + ex.getMessage());
+            log.warning("CLASSIFY_AI: group derivation failed (continuing with the type only): " + ex.getMessage());
         }
         // re-atribui a pessoa pelo tipo classificado (force) — vence o RequestAutoAssignDelegate
         // independente da ordem dos dois handlers @BeforeNew
         if (po instanceof MRequest)
             RequestAssignmentResolver.applyAutoAssign((MRequest) po, true);
-        log.info("CLASSIFY_AI: tipo " + currentType + " → " + chosen);
+        log.info("CLASSIFY_AI: type " + currentType + " → " + chosen);
         return chosen;
     }
 
@@ -883,7 +881,7 @@ public class OrchestratorEngine {
     private String classifyGuidance() {
         String g = MSysConfig.getValue("RKR_CLASSIFY_AI_GUIDANCE", "", Env.getAD_Client_ID(ctx));
         return Util.isEmpty(g, true)
-                ? "Classifique a solicitação escolhendo o TIPO cujo escopo (descrição) melhor casa com o conteúdo."
+                ? "Classify the request by choosing the TYPE whose scope (description) best matches the content."
                 : g;
     }
 
@@ -902,7 +900,7 @@ public class OrchestratorEngine {
             IServiceHolder<IRequestAIChooser> ref = Service.locator().locate(IRequestAIChooser.class);
             return ref != null ? ref.getService() : null;
         } catch (Throwable ex) {
-            log.warning("Falha ao localizar IRequestAIChooser: " + ex.getMessage());
+            log.warning("Could not locate IRequestAIChooser: " + ex.getMessage());
             return null;
         }
     }
@@ -937,7 +935,7 @@ public class OrchestratorEngine {
                 target.set_ValueOfColumn(col, coerce(target, col, raw));
             }
         } catch (Exception ex) {
-            throw new AdempiereException("CREATE_RECORD: falha no mapa de campos: " + ex.getMessage(), ex);
+            throw new AdempiereException(RequestMsg.get("REQO_FieldMapFailed", ex.getMessage()), ex);
         } finally {
             DB.close(rs, ps);
         }
@@ -951,7 +949,7 @@ public class OrchestratorEngine {
         if ("EXPRESSION".equals(kind)) {
             IRequestExpressionEvaluator ev = locateExpressionEvaluator();
             if (ev == null) {
-                log.warning("CREATE_RECORD EXPRESSION sem SPI, valor nulo: " + val);
+                log.warning("CREATE_RECORD EXPRESSION without SPI, null value: " + val);
                 return null;
             }
             return ev.evaluate(source, val, new HashMap<>());
@@ -979,7 +977,7 @@ public class OrchestratorEngine {
             if (clazz == Timestamp.class)
                 return Timestamp.valueOf(s.length() <= 10 ? s + " 00:00:00" : s);
         } catch (Exception ex) {
-            log.warning("CREATE_RECORD: coerção " + col + "=" + s + " p/ " + clazz.getSimpleName() + " falhou: " + ex.getMessage());
+            log.warning("CREATE_RECORD: coercion " + col + "=" + s + " to " + clazz.getSimpleName() + " failed: " + ex.getMessage());
         }
         return v;
     }
@@ -1009,7 +1007,7 @@ public class OrchestratorEngine {
                     target.set_ValueOfColumn(fk, sourceId);
                 break;
             default:
-                log.warning("CREATE_RECORD: RKR_LinkMode desconhecido: " + mode);
+                log.warning("CREATE_RECORD: unknown RKR_LinkMode: " + mode);
         }
     }
 
@@ -1019,7 +1017,7 @@ public class OrchestratorEngine {
                     Service.locator().locate(IRequestExpressionEvaluator.class);
             return ref != null ? ref.getService() : null;
         } catch (Throwable ex) {
-            log.warning("Falha ao localizar IRequestExpressionEvaluator: " + ex.getMessage());
+            log.warning("Could not locate IRequestExpressionEvaluator: " + ex.getMessage());
             return null;
         }
     }
@@ -1049,10 +1047,10 @@ public class OrchestratorEngine {
         for (MRequest t : resolveScopeTargets(req, scope)) {
             List<Integer> recipients = resolveRecipients(t, ef);
             if (recipients.isEmpty()) {
-                log.warning("NOTIFY sem destinatario para #" + t.getDocumentNo() + " (efeito " + ef.get_ID() + ")");
+                log.warning("NOTIFY without recipient for #" + t.getDocumentNo() + " (effect " + ef.get_ID() + ")");
                 continue;
             }
-            String subject = "Solicitacao #" + t.getDocumentNo() + " - " + tr.getName();
+            String subject = RequestMsg.get("REQO_NotifySubject", t.getDocumentNo(), tr.getName());
             String body = buildNotifyBody(t, ef, tr, input);
             pendingNotifications.add(new RequestNotification(
                     t.get_ID(), t.getDocumentNo(), recipients, subject, body, tr.getRKR_ActionCode()));
@@ -1100,18 +1098,25 @@ public class OrchestratorEngine {
             title = t.getSummary();
         String tmpl = ef.getRKR_Message();
         if (Util.isEmpty(tmpl, true))
-            return "A solicitacao #" + t.getDocumentNo()
-                    + (Util.isEmpty(title, true) ? "" : " - " + title)
-                    + " teve a acao \"" + tr.getName() + "\""
-                    + (Util.isEmpty(input.getNote(), true) ? "" : ": " + input.getNote()) + ".";
+            return RequestMsg.get("REQO_NotifyBody", t.getDocumentNo(),
+                    Util.isEmpty(title, true) ? "" : " - " + title, tr.getName(),
+                    Util.isEmpty(input.getNote(), true) ? "" : ": " + input.getNote());
+        // tokens em inglês + os originais em português (compatibilidade com mensagens já cadastradas)
+        String responsible = t.getSalesRep_ID() > 0 ? userName(t.getSalesRep_ID()) : "";
         return tmpl
+                .replace("{number}", nz(t.getDocumentNo()))
                 .replace("{numero}", nz(t.getDocumentNo()))
                 .replace("{nro}", nz(t.getDocumentNo()))
+                .replace("{title}", nz(title))
                 .replace("{titulo}", nz(title))
+                .replace("{summary}", nz(t.getSummary()))
                 .replace("{resumo}", nz(t.getSummary()))
+                .replace("{action}", nz(tr.getName()))
                 .replace("{acao}", nz(tr.getName()))
+                .replace("{note}", nz(input.getNote()))
                 .replace("{nota}", nz(input.getNote()))
-                .replace("{responsavel}", t.getSalesRep_ID() > 0 ? userName(t.getSalesRep_ID()) : "");
+                .replace("{responsible}", responsible)
+                .replace("{responsavel}", responsible);
     }
 
     private String userName(int userId) {
@@ -1149,7 +1154,7 @@ public class OrchestratorEngine {
             IServiceHolder<IRequestNotifier> ref = Service.locator().locate(IRequestNotifier.class);
             notifier = ref != null ? ref.getService() : null;
         } catch (Throwable ex) {
-            log.warning("Falha ao localizar IRequestNotifier: " + ex.getMessage());
+            log.warning("Could not locate IRequestNotifier: " + ex.getMessage());
         }
         for (RequestNotification n : list) {
             try {
@@ -1158,7 +1163,8 @@ public class OrchestratorEngine {
                 else
                     sendNativeEmail(n);
             } catch (Throwable ex) {
-                log.warning("NOTIFY falhou para #" + n.getDocumentNo() + ": " + ex.getMessage());
+                log.warning("NOTIFY failed for #" + n.getDocumentNo() + ": " + ex.getMessage());
+
             }
         }
     }
@@ -1171,8 +1177,9 @@ public class OrchestratorEngine {
                 continue;
             boolean ok = client.sendEMail(uid.intValue(), n.getSubject(), n.getBody(), null);
             if (!ok)
-                log.warning("NOTIFY: e-mail nao enviado ao user " + uid + " (#" + n.getDocumentNo()
-                        + ") — verifique AD_User.EMail e SMTP");
+                log.warning("NOTIFY: e-mail not sent to user " + uid + " (#" + n.getDocumentNo()
+                        + ") — check AD_User.EMail and SMTP");
+
         }
     }
 }
