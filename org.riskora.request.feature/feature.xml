@@ -1,23 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <feature
       id="org.riskora.request.feature"
-      label="Riskora Solicitações"
+      label="Request Orchestrator"
       version="14.0.0.qualifier"
       provider-name="Riskora">
 
-   <description url="https://riskora.ai">
-      Orquestrador de solicitações sobre o R_Request nativo: transições, efeitos,
-      gatilhos, cascata mãe/filhas e a Central de Solicitações (kanban). Instala
-      sozinho num iDempiere 12 — não depende do restante da plataforma Riskora.
+   <description url="https://github.com/riskora-ai/idempiere-request-orchestrator">
+      Request orchestration on top of the native R_Request: transitions, effects, triggers,
+      parent/child cascade, routing and the Request Center (kanban). Installs on a plain
+      iDempiere 14; the dictionary comes with the bundle (2Pack, applied on server start).
    </description>
 
-   <copyright url="https://riskora.ai">
-      Copyright (c) Riskora. Todos os direitos reservados.
+   <copyright url="https://github.com/riskora-ai/idempiere-request-orchestrator">
+      Copyright (c) Riskora.
    </copyright>
 
-   <license url="https://riskora.ai/termos">
-      Uso sob licenca proprietaria Riskora. Consulte os termos em
-      https://riskora.ai/termos.
+   <license url="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html">
+      This program is free software; you can redistribute it and/or modify it under the terms
+      of the GNU General Public License version 2 as published by the Free Software Foundation.
+      This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+      without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
    </license>
 
    <plugin

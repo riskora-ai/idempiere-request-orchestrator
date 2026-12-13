@@ -1,0 +1,70 @@
+name: build
+
+# Builds iDempiere (IDEMPIERE_REF) and the plugin against it. A pushed tag v* also publishes the
+# p2 repository zip as a GitHub release.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      idempiere_ref:
+        description: idempiere/idempiere branch, tag or commit
+        default: master
+
+env:
+  IDEMPIERE_REF: ${{ inputs.idempiere_ref || 'master' }}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: idempiere-request-orchestrator
+
+      - uses: actions/checkout@v4
+        with:
+          repository: idempiere/idempiere
+          ref: ${{ env.IDEMPIERE_REF }}
+          path: idempiere
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build iDempiere
+        working-directory: idempiere
+        run: mvn -B -ntp verify -DskipTests
+
+      - name: Build plugin
+        working-directory: idempiere-request-orchestrator
+        run: mvn -B -ntp verify -Didempiere.target=org.riskora.request.targetplatform
+
+      - name: Rename p2 zip
+        working-directory: idempiere-request-orchestrator/org.riskora.request.p2/target
+        run: |
+          name="${GITHUB_REF_NAME//\//-}"
+          mv org.riskora.request.p2-*.zip "org.riskora.request.p2-${name}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p2
+          path: idempiere-request-orchestrator/org.riskora.request.p2/target/org.riskora.request.p2-*.zip
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: idempiere-request-orchestrator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" org.riskora.request.p2/target/org.riskora.request.p2-*.zip \
+            --title "$GITHUB_REF_NAME" --generate-notes \
+            --notes "Built against idempiere/idempiere@${IDEMPIERE_REF}."

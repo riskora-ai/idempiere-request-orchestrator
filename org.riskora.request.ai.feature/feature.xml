@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <feature
       id="org.riskora.request.ai.feature"
-      label="Riskora Solicitações — IA (Anthropic)"
+      label="Request Orchestrator - AI (Anthropic)"
       version="14.0.0.qualifier"
       provider-name="Riskora">
 
-   <description url="https://riskora.ai">
-      Escolha por IA do orquestrador de solicitações (atribuição e classificação) com o
-      SDK oficial da Anthropic, para instalações sem a plataforma Riskora. Configure as
-      SysConfig REQO_AI_API_KEY e, opcionalmente, REQO_AI_MODEL. Na Riskora não é
-      necessário: a infraestrutura de IA dela tem precedência.
+   <description url="https://github.com/riskora-ai/idempiere-request-orchestrator">
+      AI choice for the request orchestrator (assignment and classification) with the official
+      Anthropic SDK. Set the SysConfig REQO_AI_API_KEY and, optionally, REQO_AI_MODEL.
    </description>
 
-   <copyright url="https://riskora.ai">
-      Copyright (c) Riskora. Todos os direitos reservados.
+   <copyright url="https://github.com/riskora-ai/idempiere-request-orchestrator">
+      Copyright (c) Riskora.
    </copyright>
 
-   <license url="https://riskora.ai/termos">
-      Uso sob licenca proprietaria Riskora. Consulte os termos em
-      https://riskora.ai/termos.
+   <license url="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html">
+      This program is free software; you can redistribute it and/or modify it under the terms
+      of the GNU General Public License version 2 as published by the Free Software Foundation.
+      This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+      without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
    </license>
 
    <requires>

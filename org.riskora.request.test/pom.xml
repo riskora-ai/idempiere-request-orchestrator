@@ -1,0 +1,62 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>org.idempiere</groupId>
+		<artifactId>org.idempiere.parent</artifactId>
+		<version>${revision}</version>
+		<relativePath>../../idempiere/org.idempiere.parent/pom.xml</relativePath>
+	</parent>
+	<artifactId>org.riskora.request.test</artifactId>
+	<packaging>eclipse-test-plugin</packaging>
+	<properties>
+		<!-- Pure tests always run; tests extending RequiresDatabase run when an idempiere.properties
+		     points to a database (see README) and are skipped otherwise. -->
+		<skipTests>false</skipTests>
+		<sonar.skip>true</sonar.skip>
+	</properties>
+	<build>
+		<plugins>
+			<plugin>
+				<!-- Bundles the test runtime needs that Tycho does not pull by itself (optional imports),
+				     as in org.idempiere.test: xmlbeans for org.adempiere.base, the PostgreSQL provider and
+				     org.adempiere.install for Adempiere.startup, equinox.event for the EventManager; commons-io for poi-ooxml on upstream iDempiere. -->
+				<groupId>org.eclipse.tycho</groupId>
+				<artifactId>target-platform-configuration</artifactId>
+				<version>${tycho.version}</version>
+				<configuration>
+					<dependency-resolution>
+						<extraRequirements>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>wrapped.org.apache.xmlbeans.xmlbeans</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.adempiere.install</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.compiere.db.postgresql.provider</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.equinox.event</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.apache.commons.commons-io</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+						</extraRequirements>
+					</dependency-resolution>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+</project>

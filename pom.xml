@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+	xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<modelVersion>4.0.0</modelVersion>
+	<groupId>org.idempiere</groupId>
+	<version>14.0.0</version>
+	<artifactId>org.riskora.request.main</artifactId>
+	<packaging>pom</packaging>
+	<!-- Built as a sibling of an iDempiere checkout (../idempiere), like the core plugins:
+	     mvn verify -Didempiere.target=org.riskora.request.targetplatform -->
+	<modules>
+		<module>org.riskora.request.targetplatform</module>
+		<module>org.riskora.request</module>
+		<module>org.riskora.request.ui.zk</module>
+		<module>org.riskora.request.ai.anthropic</module>
+		<module>org.riskora.request.test</module>
+		<module>org.riskora.request.feature</module>
+		<module>org.riskora.request.ai.feature</module>
+		<module>org.riskora.request.p2</module>
+	</modules>
+</project>

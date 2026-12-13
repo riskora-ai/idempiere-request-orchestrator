@@ -1,0 +1,6 @@
+*/target
+**/bin/*
+*.jar
+.DS_Store
+idempiere.properties
+log/
