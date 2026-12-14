@@ -2,7 +2,7 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: Request Orchestrator AI (Anthropic)
 Bundle-SymbolicName: org.riskora.request.ai.anthropic
-Bundle-Version: 1.0.0.qualifier
+Bundle-Version: 1.1.0.qualifier
 Bundle-Vendor: Riskora
 Service-Component: OSGI-INF/*.xml
 Require-Bundle: org.adempiere.base;bundle-version="12.0.0",

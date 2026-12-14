@@ -2,7 +2,7 @@
 <feature
       id="org.riskora.request.ai.feature"
       label="Request Orchestrator - AI (Anthropic)"
-      version="1.0.0.qualifier"
+      version="1.1.0.qualifier"
       provider-name="Riskora">
 
    <description url="https://github.com/riskora-ai/idempiere-request-orchestrator">
