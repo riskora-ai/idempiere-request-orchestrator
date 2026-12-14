@@ -1586,12 +1586,10 @@ public class WRequestForm extends ADForm {
         summaryView.appendChild(infoHd);
         Div info = new Div();
         info.setStyle("display:grid; grid-template-columns:auto 1fr; gap:6px 18px;");
-        // Projeto = Tipo (+ Categoria) ; Frente = Grupo
-        String projeto = typeName.getOrDefault(r.getR_RequestType_ID(), "—");
-        if (r.getR_Category_ID() > 0) projeto += "  ·  " + categoryNameOf(r.getR_Category_ID());
-        infoRow(info, RequestMsg.get("REQO_Project"), projeto);
+        infoRow(info, Msg.getElement(Env.getCtx(), "R_RequestType_ID"), typeName.getOrDefault(r.getR_RequestType_ID(), "—"));
+        if (r.getR_Category_ID() > 0) infoRow(info, Msg.getElement(Env.getCtx(), "R_Category_ID"), categoryNameOf(r.getR_Category_ID()));
         infoRow(info, Msg.getElement(Env.getCtx(), "Priority"), priorityLabelOf(r.getPriority()));
-        if (r.getR_Group_ID() > 0) infoRow(info, RequestMsg.get("REQO_Workstream"), groupName.getOrDefault(r.getR_Group_ID(), "—"));
+        if (r.getR_Group_ID() > 0) infoRow(info, Msg.getElement(Env.getCtx(), "R_Group_ID"), groupName.getOrDefault(r.getR_Group_ID(), "—"));
         if (r.getAD_Role_ID() > 0) infoRow(info, Msg.getElement(Env.getCtx(), "AD_Role_ID"), roleName.getOrDefault(r.getAD_Role_ID(), "—"));
         infoRow(info, RequestMsg.get("REQO_VisibleTo"), confidentialDescriptive(r.getConfidentialType()));
         if (r.getStartDate() != null) infoRow(info, RequestMsg.get("REQO_StartDate"), DF_DATE.format(r.getStartDate()));
