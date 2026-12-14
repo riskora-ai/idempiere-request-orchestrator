@@ -47,7 +47,8 @@ Log in to your tenant (not System) and run **Requests > Create Default Request F
 
 ![Create Default Request Flow](docs/images/create-default-flow.png)
 
-To adjust the flow, use **Routing Map**, **Request Routing** and **Request Triggers**.
+To adjust the flow, use **Routing Map**, **Request Routing** and **Request Triggers**. Column
+colors come from the **Color** field in **Request Status**.
 
 **AI (optional):** install the AI feature, then set the SysConfig `REQO_AI_API_KEY` (and,
 optionally, `REQO_AI_MODEL`). Without a key, routing uses the rules only.

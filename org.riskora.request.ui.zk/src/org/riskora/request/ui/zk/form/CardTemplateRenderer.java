@@ -6,6 +6,8 @@ import java.io.Writer;
 import java.util.Map;
 
 import org.compiere.util.CLogger;
+import org.compiere.util.Env;
+import org.compiere.util.Language;
 
 import freemarker.core.Environment;
 import freemarker.core.HTMLOutputFormat;
@@ -17,9 +19,8 @@ import freemarker.template.TemplateExceptionHandler;
 /**
  * Renderiza o template FreeMarker do card ({@code R_RequestType.RKR_CardTemplate}).
  *
- * <p>Mesma configuração que o {@code TemplateService} da Riskora aplica a templates
- * inline (auto-escape HTML, formatos pt-BR, erro de template vira log e não derruba o
- * card), para o mesmo template renderizar igual com ou sem o {@code org.riskora.base}.
+ * <p>Auto-escape HTML e erro de template vira log (não derruba o card). Datas e números saem
+ * no formato do idioma da sessão.
  */
 final class CardTemplateRenderer {
 
@@ -31,7 +32,13 @@ final class CardTemplateRenderer {
     static String render(String templateText, Map<String, Object> model) throws Exception {
         Template t = new Template("rkr-card", new StringReader(templateText), configuration());
         try (StringWriter out = new StringWriter()) {
-            t.process(model, out);
+            Language lang = Env.getLanguage(Env.getCtx());
+            String date = lang.getDateFormat().toPattern();
+            Environment env = t.createProcessingEnvironment(model, out);
+            env.setLocale(lang.getLocale());
+            env.setDateFormat(date);
+            env.setDateTimeFormat(date + " HH:mm:ss");
+            env.process();
             return out.toString();
         }
     }
@@ -53,9 +60,7 @@ final class CardTemplateRenderer {
                 });
                 c.setLogTemplateExceptions(false);
                 c.setWrapUncheckedExceptions(true);
-                c.setDateFormat("dd/MM/yyyy");
                 c.setTimeFormat("HH:mm:ss");
-                c.setDateTimeFormat("dd/MM/yyyy HH:mm:ss");
                 c.setNumberFormat("#,##0.##");
                 cfg = c;
             }

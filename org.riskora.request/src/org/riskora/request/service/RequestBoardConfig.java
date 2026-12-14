@@ -30,6 +30,24 @@ public final class RequestBoardConfig {
     public static final String STATUS_InReview = "IN_REVIEW";
     public static final String STATUS_Done = "DONE";
 
+    /** R_Status.RKR_Color: optional color of the status (#RRGGBB), set in the Request Status window. */
+    public static final String COLUMNNAME_RKR_Color = "RKR_Color";
+
+    /** Color of a status of the default flow, by value; null for any other value. */
+    public static String defaultStatusColor(String value) {
+        if (value == null)
+            return null;
+        switch (value) {
+            case STATUS_Open: return "#94A3B8";
+            case STATUS_InProgress: return "#2563EB";
+            case STATUS_FollowUp: return "#D97706";
+            case STATUS_Waiting: return "#7C3AED";
+            case STATUS_InReview: return "#EA580C";
+            case STATUS_Done: return "#16A34A";
+            default: return null;
+        }
+    }
+
     private RequestBoardConfig() {}
 
     public static int statusCategoryId(Properties ctx) {

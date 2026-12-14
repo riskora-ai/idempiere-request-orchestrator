@@ -89,6 +89,9 @@ public class ProcCreateDefaultFlowTest extends RequiresDatabase {
         Assert.assertEquals("N", st.get(5).get(1));
         Assert.assertEquals("Y", st.get(5).get(2));
         Assert.assertEquals("N", st.get(5).get(3));
+        // each status gets its color, editable in the Request Status window
+        Assert.assertEquals(6, count("SELECT COUNT(*) FROM R_Status WHERE AD_Client_ID=? AND R_StatusCategory_ID=" + categoryId
+                + " AND RKR_Color LIKE '#______'"));
 
         Assert.assertEquals(1, count("SELECT COUNT(*) FROM R_RequestType WHERE AD_Client_ID=? AND R_StatusCategory_ID="
                 + categoryId + " AND Name='General'"));

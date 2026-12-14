@@ -46,6 +46,7 @@ import org.riskora.request.service.RequestAccessService;
 import org.riskora.request.service.RequestBoardConfig;
 import org.riskora.request.service.RequestTaxonomyResolver;
 import org.compiere.util.CLogger;
+import org.compiere.util.DisplayType;
 import org.compiere.util.Env;
 import org.compiere.util.Msg;
 import org.compiere.util.Util;
@@ -121,8 +122,9 @@ public class WRequestForm extends ADForm {
     private static final String ADV_GRID_STYLE =
         "grid-template-columns:1fr 1fr; gap:12px 18px; margin-top:12px; border-top:1px dashed #E2E8F0; padding-top:14px;";
 
-    private static final SimpleDateFormat DF = new SimpleDateFormat("dd/MM/yyyy HH:mm");
-    private static final SimpleDateFormat DF_DATE = new SimpleDateFormat("dd/MM/yyyy");
+    /** Datas no formato do idioma da sessão (o form é criado por sessão). */
+    private final SimpleDateFormat DF_DATE = DisplayType.getDateFormat(DisplayType.Date, Env.getLanguage(Env.getCtx()));
+    private final SimpleDateFormat DF = new SimpleDateFormat(DF_DATE.toPattern() + " HH:mm");
     private static final int MAX_UPLOAD_KB = 102400; // 100 MB
 
     /**
@@ -914,15 +916,33 @@ public class WRequestForm extends ADForm {
         return "#F59E0B";                                                 // âmbar (Média/default)
     }
 
-    /** Cor do dot da coluna por status (Value do fluxo padrão, RequestBoardConfig.STATUS_*). */
+    /** Paleta dos status sem cor própria, pela posição na categoria. */
+    private static final String[] STATUS_PALETTE = { "#2563EB", "#D97706", "#7C3AED", "#EA580C", "#0E7490", "#DB2777", "#65A30D" };
+
+    /**
+     * Cor do status: R_Status.RKR_Color; senão a do fluxo padrão pelo Value; senão cinza no
+     * status padrão, verde no fechado e a paleta pela posição nos demais.
+     */
     private String statusColor(MStatus s) {
-        String v = s.getValue();
-        if (RequestBoardConfig.STATUS_InProgress.equals(v)) return "#2563EB"; // azul
-        if (RequestBoardConfig.STATUS_FollowUp.equals(v)) return "#D97706";   // âmbar
-        if (RequestBoardConfig.STATUS_Waiting.equals(v)) return "#7C3AED";    // violeta
-        if (RequestBoardConfig.STATUS_InReview.equals(v)) return "#EA580C";   // laranja
-        if (RequestBoardConfig.STATUS_Done.equals(v)) return "#16A34A";       // verde
-        return "#94A3B8";                                                     // Open / default — slate
+        if (s.get_ColumnIndex(RequestBoardConfig.COLUMNNAME_RKR_Color) >= 0) {
+            String c = s.get_ValueAsString(RequestBoardConfig.COLUMNNAME_RKR_Color);
+            if (c != null && c.matches("#[0-9A-Fa-f]{6}"))
+                return c;
+        }
+        String c = RequestBoardConfig.defaultStatusColor(s.getValue());
+        if (c != null)
+            return c;
+        if (s.isDefault())
+            return "#94A3B8";
+        if (s.isClosed())
+            return "#16A34A";
+        int idx = 0;
+        for (MStatus o : statuses()) {
+            if (o.getR_Status_ID() == s.getR_Status_ID())
+                break;
+            idx++;
+        }
+        return STATUS_PALETTE[idx % STATUS_PALETTE.length];
     }
 
     private void changeStatusTo(int reqId, int statusId) {
@@ -1142,7 +1162,7 @@ public class WRequestForm extends ADForm {
         l.setStyle("display:block; font-size:12px; font-weight:600; color:#64748B; margin-bottom:4px;");
         cell.appendChild(l);
         Datebox db = new Datebox();
-        db.setFormat("dd/MM/yyyy");
+        db.setFormat(DF_DATE.toPattern());
         db.setWidth("100%");
         cell.appendChild(db);
         grid.appendChild(cell);

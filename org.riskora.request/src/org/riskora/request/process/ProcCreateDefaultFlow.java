@@ -138,6 +138,8 @@ public class ProcCreateDefaultFlow extends SvrProcess {
         st.setIsClosed(closed);
         // not "final close": a final close marks the request processed and Reopen stops working
         st.setIsFinalClose(false);
+        if (st.get_ColumnIndex(RequestBoardConfig.COLUMNNAME_RKR_Color) >= 0)
+            st.set_ValueOfColumn(RequestBoardConfig.COLUMNNAME_RKR_Color, RequestBoardConfig.defaultStatusColor(value));
         st.saveEx();
         statuses.put(value, st);
     }
