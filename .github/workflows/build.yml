@@ -54,7 +54,7 @@ jobs:
           name="${GITHUB_REF_NAME//\//-}"
           mv org.riskora.request.p2-*.zip "org.riskora.request.p2-${name}.zip"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: p2
           path: idempiere-request-orchestrator/org.riskora.request.p2/target/org.riskora.request.p2-*.zip
