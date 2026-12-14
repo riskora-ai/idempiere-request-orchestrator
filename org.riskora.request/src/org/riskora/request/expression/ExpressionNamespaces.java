@@ -7,8 +7,9 @@ import java.util.Map;
 import java.util.function.UnaryOperator;
 
 /**
- * Namespaces JEXL comuns ({@code math:} → {@link RkMath}, {@code datas:} → {@link RkDate})
- * e a reescrita da grafia das fórmulas ({@code Math.} / {@code Datas.}) — fonte única para o
+ * Namespaces JEXL comuns ({@code math:} → {@link RkMath}, {@code dates:}/{@code datas:} →
+ * {@link RkDate}) e a reescrita da grafia das fórmulas ({@code Math.} / {@code Dates.} /
+ * {@code Datas.}) — fonte única para o
  * {@code DefaultRequestExpressionEvaluator} do plugin e o {@code FormulaParser} da Riskora,
  * que registra por cima os namespaces dela (ex.: {@code conform:}).
  */
@@ -20,7 +21,9 @@ public final class ExpressionNamespaces {
     public static Map<String, Object> namespaces() {
         Map<String, Object> ns = new HashMap<>();
         ns.put(RkMath.NAMESPACE, new RkMath());
-        ns.put(RkDate.NAMESPACE, new RkDate());
+        RkDate dates = new RkDate();
+        ns.put(RkDate.NAMESPACE, dates);
+        ns.put(RkDate.NAMESPACE_EN, dates);
         return ns;
     }
 
@@ -30,11 +33,13 @@ public final class ExpressionNamespaces {
     }
 
     /**
-     * Reescreve um trecho FORA de literal: {@code Math.func(} → {@code math:func(} e
-     * {@code Datas.func(} → {@code datas:func(} (as fórmulas usam a grafia com ponto).
+     * Reescreve um trecho FORA de literal: {@code Math.func(} → {@code math:func(},
+     * {@code Dates.func(} → {@code dates:func(} e {@code Datas.func(} → {@code datas:func(}
+     * (as fórmulas usam a grafia com ponto).
      */
     public static String rewrite(String segment) {
         String s = segment.replaceAll("\\bMath\\.", RkMath.NAMESPACE + ":");
+        s = s.replaceAll("\\bDates\\.", RkDate.NAMESPACE_EN + ":");
         return s.replaceAll("\\bDatas\\.", RkDate.NAMESPACE + ":");
     }
 

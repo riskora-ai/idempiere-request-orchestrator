@@ -48,8 +48,9 @@ import java.util.regex.Pattern;
  * fórmula com {@link #valida(Object)} em curto-circuito:
  * {@code Datas.valida(D) ? Datas.mesesDesde(D) : 999} (JEXL {@code ?:} é lazy).</p>
  *
- * <p><b>Relógio e determinismo:</b> "hoje" usa {@code America/Sao_Paulo} (o servidor
- * pode rodar em UTC). O {@link Clock} é injetável pra teste determinístico
+ * <p><b>Relógio e determinismo:</b> "hoje" usa o fuso do servidor (o do JVM), como o resto do
+ * iDempiere; o servidor precisa rodar no fuso do negócio. O {@link Clock} é injetável pra teste
+ * determinístico
  * ({@code Clock.fixed(...)}). Funções relativas a "hoje" tornam o score dependente da
  * data de execução — reprocessar meses depois muda o resultado (a restrição
  * envelhece). É o comportamento correto pra crédito; a análise expira via
@@ -60,8 +61,8 @@ public final class RkDate {
     /** Nome do namespace registrado no JEXL ({@code datas:func(...)}). */
     public static final String NAMESPACE = "datas";
 
-    /** Fuso fixo BR — servidor pode estar em UTC; crédito raciocina em horário local. */
-    private static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
+    /** Mesmo objeto com os nomes em inglês ({@code dates:func(...)}, grafia {@code Dates.}). */
+    public static final String NAMESPACE_EN = "dates";
 
     // uuuu (ano proleptico) em vez de yyyy (ano-de-era) pra não exigir era no resolver.
     private static final DateTimeFormatter FMT_DDMMYYYY =
@@ -86,9 +87,9 @@ public final class RkDate {
 
     private final Clock clock;
 
-    /** Relógio de sistema no fuso BR. */
+    /** Relógio de sistema no fuso do servidor. */
     public RkDate() {
-        this(Clock.system(ZONE));
+        this(Clock.systemDefaultZone());
     }
 
     /** Relógio injetável — testes usam {@code Clock.fixed(...)} pra determinismo. */
@@ -133,10 +134,46 @@ public final class RkDate {
         }
     }
 
+    // ===================== same API, English names (dates:) =====================
+
+    /** Full months between {@code date} and today. */
+    public BigDecimal monthsSince(Object date) {
+        return mesesDesde(date);
+    }
+
+    /** Days between {@code date} and today. */
+    public BigDecimal daysSince(Object date) {
+        return diasDesde(date);
+    }
+
+    /** Full years between {@code date} and today. */
+    public BigDecimal yearsSince(Object date) {
+        return anosDesde(date);
+    }
+
+    /** Full months from {@code a} to {@code b}; negative when {@code b} is before {@code a}. */
+    public BigDecimal monthsBetween(Object a, Object b) {
+        return mesesEntre(a, b);
+    }
+
+    /** Days from {@code a} to {@code b}; negative when {@code b} is before {@code a}. */
+    public BigDecimal daysBetween(Object a, Object b) {
+        return diasEntre(a, b);
+    }
+
+    /** {@code true} when the value is a parseable date. */
+    public boolean isValid(Object date) {
+        return valida(date);
+    }
+
     // ============================== internals ==============================
 
     private LocalDate hoje() {
         return LocalDate.now(clock);
+    }
+
+    private ZoneId clockZone() {
+        return clock.getZone();
     }
 
     /**
@@ -144,7 +181,7 @@ public final class RkDate {
      * e objetos java.time/java.util.Date; lança {@link IllegalArgumentException} com
      * mensagem clara pra null/vazio/não-parseável.
      */
-    private static LocalDate parse(Object value) {
+    private LocalDate parse(Object value) {
         if (value == null) {
             throw new IllegalArgumentException(errMsg(null));
         }
@@ -162,7 +199,7 @@ public final class RkDate {
             }
         }
         if (value instanceof java.util.Date) {
-            return ((java.util.Date) value).toInstant().atZone(ZONE).toLocalDate();
+            return ((java.util.Date) value).toInstant().atZone(clockZone()).toLocalDate();
         }
 
         String s = value.toString().trim();

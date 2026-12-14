@@ -54,8 +54,16 @@ public class DefaultRequestExpressionEvaluatorTest {
 
     @Test
     public void namespacesHaveOnlyPluginClasses() {
-        assertEquals(2, ExpressionNamespaces.namespaces().size());
+        assertEquals(3, ExpressionNamespaces.namespaces().size());
         assertTrue(ExpressionNamespaces.namespaces().containsKey("math"));
+        assertTrue(ExpressionNamespaces.namespaces().containsKey("dates"));
         assertTrue(ExpressionNamespaces.namespaces().containsKey("datas"));
+    }
+
+    @Test
+    public void datesInEnglishAndPortuguese() {
+        assertTrue(ev.evaluateBoolean(null, "Dates.monthsBetween('01/01/2026', '01/03/2026') == 2", null));
+        assertTrue(ev.evaluateBoolean(null, "Datas.mesesEntre('01/01/2026', '01/03/2026') == 2", null));
+        assertTrue(ev.evaluateBoolean(null, "Dates.isValid('2026-02-28') && !Dates.isValid('not a date')", null));
     }
 }
