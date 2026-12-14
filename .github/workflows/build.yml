@@ -44,6 +44,16 @@ jobs:
         working-directory: idempiere
         run: mvn -B -ntp verify -DskipTests
 
+      # A release tag vX.Y.Z sets the version of every bundle and feature; the sources keep
+      # the version of the last release.
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: idempiere-request-orchestrator
+        run: |
+          mvn -B -ntp org.eclipse.tycho:tycho-versions-plugin:4.0.8:set-version \
+            -DnewVersion="${GITHUB_REF_NAME#v}" \
+            -Dartifacts=org.riskora.request.main,org.riskora.request,org.riskora.request.ui.zk,org.riskora.request.ai.anthropic,org.riskora.request.test,org.riskora.request.feature,org.riskora.request.ai.feature,org.riskora.request.p2
+
       - name: Build plugin
         working-directory: idempiere-request-orchestrator
         run: mvn -B -ntp verify -Didempiere.target=org.riskora.request.targetplatform
@@ -65,6 +75,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # notes = the CHANGELOG.md section of this version
+          { echo "Built against idempiere/idempiere@${IDEMPIERE_REF}."; echo
+            awk -v v="${GITHUB_REF_NAME#v}" '/^## /{p=($2==v); next} p' CHANGELOG.md; } > release-notes.md
           gh release create "$GITHUB_REF_NAME" org.riskora.request.p2/target/org.riskora.request.p2-*.zip \
-            --title "$GITHUB_REF_NAME" --generate-notes \
-            --notes "Built against idempiere/idempiere@${IDEMPIERE_REF}."
+            --title "$GITHUB_REF_NAME" --notes-file release-notes.md

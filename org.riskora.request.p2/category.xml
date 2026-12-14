@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <site>
-   <feature url="features/org.riskora.request.feature_1.1.0.qualifier" id="org.riskora.request.feature" version="1.1.0.qualifier">
+   <feature id="org.riskora.request.feature" version="0.0.0">
       <category name="request.orchestrator"/>
    </feature>
-   <feature url="features/org.riskora.request.ai.feature_1.1.0.qualifier" id="org.riskora.request.ai.feature" version="1.1.0.qualifier">
+   <feature id="org.riskora.request.ai.feature" version="0.0.0">
       <category name="request.orchestrator"/>
    </feature>
    <category-def name="request.orchestrator" label="iDempiere Request Orchestrator"/>

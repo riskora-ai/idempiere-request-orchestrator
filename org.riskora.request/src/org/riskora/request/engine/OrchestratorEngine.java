@@ -427,7 +427,7 @@ public class OrchestratorEngine {
 
     private String reqContext(MRequest r) {
         String t = r.get_ValueAsString("Title");
-        return "Tipo " + r.getR_RequestType_ID()
+        return "Request type " + r.getR_RequestType_ID()
                 + (Util.isEmpty(t, true) ? "" : " | " + t)
                 + (Util.isEmpty(r.getSummary(), true) ? "" : " | " + r.getSummary());
     }

@@ -91,8 +91,6 @@ import org.zkoss.zul.West;
  * can be stale; it is only reliable inside the onSelect handler itself. Reads
  * therefore use {@code getValue()} (the text, which ZK always syncs) mapped back to
  * an id through name-to-id maps.</p>
- *
- * @author Murilo / Claude
  */
 public class WRequestForm extends ADForm {
 
@@ -1600,10 +1598,10 @@ public class WRequestForm extends ADForm {
     }
 
     /** Read receipt: among those INVOLVED (assignee + users who posted updates), who has seen
-     *  the request and when ("seen by"). Controlled by SysConfig RISKORA_REQUEST_READ_RECEIPT
+     *  the request and when ("seen by"). Controlled by SysConfig REQO_READ_RECEIPT
      *  (default Y). "Seen" = z_LastReadDate &gt;= last change; otherwise "has news". */
     private void renderReadReceipt(MRequest r) {
-        if (!MSysConfig.getBooleanValue("RISKORA_REQUEST_READ_RECEIPT", true, Env.getAD_Client_ID(Env.getCtx())))
+        if (!MSysConfig.getBooleanValue("REQO_READ_RECEIPT", true, Env.getAD_Client_ID(Env.getCtx())))
             return;
         RequestQueryService.ReadReceipt rc = RequestQueryService.readReceipt(r.get_ID());
         List<int[]> involved = new ArrayList<>();   // [userId, readEpochSec or 0]

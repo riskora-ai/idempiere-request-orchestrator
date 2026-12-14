@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- Code comments in English.
+- SysConfig `RISKORA_REQUEST_READ_RECEIPT` renamed to `REQO_READ_RECEIPT`.
+- AI assignment prompt in English.
+
 ## 1.1.0
 
 - Request detail uses the native labels: Request Type, Category, Group.
