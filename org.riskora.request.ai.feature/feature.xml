@@ -2,7 +2,7 @@
 <feature
       id="org.riskora.request.ai.feature"
       label="Request Orchestrator - AI (Anthropic)"
-      version="14.0.0.qualifier"
+      version="1.0.0.qualifier"
       provider-name="Riskora">
 
    <description url="https://github.com/riskora-ai/idempiere-request-orchestrator">
@@ -22,7 +22,7 @@
    </license>
 
    <requires>
-      <import feature="org.riskora.request.feature" version="14.0.0" match="greaterOrEqual"/>
+      <import feature="org.riskora.request.feature" version="1.0.0" match="greaterOrEqual"/>
    </requires>
 
    <plugin
