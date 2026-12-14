@@ -135,7 +135,7 @@ public class WRequestForm extends ADForm {
     private static final String DROP_WIRING =
         "var b=this.$n(); if(!b||b._rkWired) return; b._rkWired=1;"
       + "var sp=b.nextElementSibling; var inp=sp?sp.querySelector('input[type=file]'):null; if(!inp) return;"
-      + "b.addEventListener('dragover',function(e){e.preventDefault();e.stopPropagation();b.style.outline='2px solid #9A1AE9';b.style.outlineOffset='-2px';});"
+      + "b.addEventListener('dragover',function(e){e.preventDefault();e.stopPropagation();b.style.outline='2px solid var(--reqo-color-primary, var(--zk-color-primary))';b.style.outlineOffset='-2px';});"
       + "b.addEventListener('dragleave',function(e){b.style.outline='';});"
       + "b.addEventListener('drop',function(e){e.preventDefault();e.stopPropagation();b.style.outline='';try{inp.files=e.dataTransfer.files;inp.dispatchEvent(new Event('change',{bubbles:true}));}catch(x){}});";
 
@@ -161,7 +161,7 @@ public class WRequestForm extends ADForm {
       + "  for(var i=0;i<it.length;i++){ if(it[i].kind==='file' && it[i].type.indexOf('image')===0){ var f=it[i].getAsFile(); if(f) imgs.push(f); } }"
       + "  if(!imgs.length) return; e.preventDefault(); _feed(imgs);"
       + "});"
-      + "c.addEventListener('dragover',function(e){e.preventDefault();e.stopPropagation();c.style.outline='2px dashed #9A1AE9';c.style.outlineOffset='-3px';});"
+      + "c.addEventListener('dragover',function(e){e.preventDefault();e.stopPropagation();c.style.outline='2px dashed var(--reqo-color-primary, var(--zk-color-primary))';c.style.outlineOffset='-3px';});"
       + "c.addEventListener('dragleave',function(e){ if(e.target===c) c.style.outline=''; });"
       + "c.addEventListener('drop',function(e){e.preventDefault();e.stopPropagation();c.style.outline='';"
       + "  if(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) _feed(e.dataTransfer.files); });";
@@ -1040,8 +1040,9 @@ public class WRequestForm extends ADForm {
         reqUpload = new Button(RequestMsg.get("REQO_DropFilesHere"));
         reqUpload.setUpload("true,multiple=true,maxsize=" + MAX_UPLOAD_KB);
         reqUpload.setWidth("100%");
-        reqUpload.setStyle("padding:14px; border:2px dashed #C7D2FE; border-radius:10px; "
-                + "background:#F8FAFF; color:#6366F1; text-align:center; cursor:pointer; font-size:13px; font-weight:600;");
+        reqUpload.setStyle("padding:14px; border:2px dashed color-mix(in srgb, " + RequestUiStyles.ACTION_COLOR + " 30%, #FFFFFF);"
+                + " border-radius:10px; background:color-mix(in srgb, " + RequestUiStyles.ACTION_COLOR + " 4%, #FFFFFF);"
+                + " color:" + RequestUiStyles.ACTION_COLOR + "; text-align:center; cursor:pointer; font-size:13px; font-weight:600;");
         reqUpload.addEventListener(Events.ON_UPLOAD, (UploadEvent ue) -> onUploadToRequest(ue));
         reqUpload.setWidgetListener("onBind", DROP_WIRING);
         attachSection.appendChild(reqUpload);
@@ -1102,7 +1103,7 @@ public class WRequestForm extends ADForm {
         bar.appendChild(noteConfidentialCombo);
         Div sp = new Div(); sp.setStyle("flex:1;"); bar.appendChild(sp);
         Button btnNote = new Button(RequestMsg.get("REQO_Send"));
-        btnNote.setStyle("background:#9A1AE9 !important; color:#FFFFFF !important; border:none !important; border-radius:8px; "
+        btnNote.setStyle("background:var(--reqo-color-primary, var(--zk-color-primary)) !important; color:#FFFFFF !important; border:none !important; border-radius:8px; "
                 + "padding:9px 22px; font-weight:700; cursor:pointer;");
         btnNote.addEventListener(Events.ON_CLICK, e -> onAddNote());
         bar.appendChild(btnNote);
@@ -1153,7 +1154,7 @@ public class WRequestForm extends ADForm {
         Div wrap = new Div();
         wrap.setStyle("margin-top:14px;");
         advancedToggle = new Label(RequestMsg.get("REQO_MoreDetails") + " ▾");
-        advancedToggle.setStyle("display:inline-block; font-size:12px; font-weight:700; color:#9A1AE9; "
+        advancedToggle.setStyle("display:inline-block; font-size:12px; font-weight:700; color:var(--reqo-color-primary, var(--zk-color-primary)); "
                 + "cursor:pointer; user-select:none;");
         advancedToggle.addEventListener(Events.ON_CLICK, e -> toggleAdvanced());
         wrap.appendChild(advancedToggle);
@@ -1792,7 +1793,7 @@ public class WRequestForm extends ADForm {
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
         right.appendChild(cancel);
         Button ok = new Button(RequestMsg.get("REQO_Save"));
-        ok.setStyle("background:#9A1AE9; color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
+        ok.setStyle("background:var(--reqo-color-primary, var(--zk-color-primary)); color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
         ok.addEventListener(Events.ON_CLICK, e -> {
             String v = urlBox.getValue();
             dlg.detach();
@@ -1968,7 +1969,7 @@ public class WRequestForm extends ADForm {
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
         btns.appendChild(cancel);
         Button ok = new Button(RequestMsg.get("REQO_CreateRelated"));
-        ok.setStyle("background:#9A1AE9; color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
+        ok.setStyle("background:var(--reqo-color-primary, var(--zk-color-primary)); color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
         ok.addEventListener(Events.ON_CLICK, e -> {
             String t = title.getValue();
             if (Util.isEmpty(t, true)) { title.setFocus(true); return; }
@@ -2048,7 +2049,7 @@ public class WRequestForm extends ADForm {
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
         btns.appendChild(cancel);
         Button ok = new Button(RequestMsg.get("REQO_Assume"));
-        ok.setStyle("background:#9A1AE9; color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
+        ok.setStyle("background:var(--reqo-color-primary, var(--zk-color-primary)); color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
         ok.addEventListener(Events.ON_CLICK, e -> {
             String j = reason.getValue();
             if (Util.isEmpty(j, true)) { reason.setFocus(true); return; }
@@ -2097,7 +2098,7 @@ public class WRequestForm extends ADForm {
             boolean primary = MRequestTransition.ACTIONCODE_Complete.equals(tr.getRKR_ActionCode());
             Button b = new Button(tr.getName());
             b.setStyle(primary
-                    ? "background:#9A1AE9 !important; color:#FFFFFF !important; border:none !important; border-radius:8px; padding:8px 16px; font-weight:700; cursor:pointer; font-size:13px;"
+                    ? "background:var(--reqo-color-primary, var(--zk-color-primary)) !important; color:#FFFFFF !important; border:none !important; border-radius:8px; padding:8px 16px; font-weight:700; cursor:pointer; font-size:13px;"
                     : "background:#FFFFFF !important; color:#334155 !important; border:1px solid #CBD5E1 !important; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; font-size:13px;");
             if (!Util.isEmpty(tr.getDescription(), true)) b.setTooltiptext(tr.getDescription());
             final MRequestTransition ftr = tr;
@@ -2174,7 +2175,7 @@ public class WRequestForm extends ADForm {
 
     private Div avatarSmall(String name) {
         Div a = new Div();
-        a.setStyle("width:24px; height:24px; border-radius:50%; flex:none; background:#9A1AE9; color:#FFFFFF; "
+        a.setStyle("width:24px; height:24px; border-radius:50%; flex:none; background:var(--reqo-color-primary, var(--zk-color-primary)); color:#FFFFFF; "
                 + "display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:700;");
         a.appendChild(new Label(initials(name)));
         return a;
@@ -2347,7 +2348,7 @@ public class WRequestForm extends ADForm {
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
         btns.appendChild(cancel);
         Button ok = new Button(RequestMsg.get("REQO_Confirm"));
-        ok.setStyle("background:#9A1AE9; color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
+        ok.setStyle("background:var(--reqo-color-primary, var(--zk-color-primary)); color:#FFFFFF; border:none; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer;");
         ok.addEventListener(Events.ON_CLICK, e -> {
             String note = reason.getValue();
             if (reasonRequired && Util.isEmpty(note, true)) { reason.setFocus(true); return; }
@@ -2441,7 +2442,7 @@ public class WRequestForm extends ADForm {
                 + "border-left:2px solid " + (last ? "transparent" : "#E2E8F0") + ";");
         Div avatar = new Div();
         avatar.setStyle("position:absolute; left:-15px; top:0; width:28px; height:28px; border-radius:50%; "
-                + "background:#9A1AE9; color:#FFFFFF; display:flex; align-items:center; justify-content:center; "
+                + "background:var(--reqo-color-primary, var(--zk-color-primary)); color:#FFFFFF; display:flex; align-items:center; justify-content:center; "
                 + "font-size:11px; font-weight:700; border:2px solid #FFFFFF;");
         avatar.appendChild(new Label(initials(who)));
         item.appendChild(avatar);
@@ -2802,9 +2803,9 @@ public class WRequestForm extends ADForm {
             final int idx = i;
             Div chip = new Div();
             chip.setStyle("display:inline-flex; align-items:center; gap:6px; padding:4px 10px; margin:6px 6px 0 0; "
-                    + "background:#EEF2FF; border:1px solid #C7D2FE; border-radius:999px; font-size:12px;");
+                    + "background:color-mix(in srgb, " + RequestUiStyles.ACTION_COLOR + " 8%, #FFFFFF); border:1px solid color-mix(in srgb, " + RequestUiStyles.ACTION_COLOR + " 30%, #FFFFFF); border-radius:999px; font-size:12px;");
             Label name = new Label(entry.getName());
-            name.setStyle("color:#3730A3; cursor:pointer; text-decoration:underline;");
+            name.setStyle("color:" + RequestUiStyles.ACTION_COLOR + "; cursor:pointer; text-decoration:underline;");
             name.setTooltiptext(RequestMsg.get("REQO_PreviewFile", entry.getName()));
             name.addEventListener(Events.ON_CLICK, e -> openAttachmentPreview(tableId, recordId, idx));
             chip.appendChild(name);

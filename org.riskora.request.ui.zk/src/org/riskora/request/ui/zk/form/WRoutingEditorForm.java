@@ -77,7 +77,7 @@ public class WRoutingEditorForm extends ADForm {
           + "  var cx=parseFloat(nd.getAttribute('data-cx')), cy=parseFloat(nd.getAttribute('data-cy'));"
           + "  var ln=document.createElementNS('http://www.w3.org/2000/svg','line');"
           + "  ln.setAttribute('x1',cx);ln.setAttribute('y1',cy);ln.setAttribute('x2',cx);ln.setAttribute('y2',cy);"
-          + "  ln.setAttribute('stroke','#9A1AE9');ln.setAttribute('stroke-width','2');ln.setAttribute('stroke-dasharray','5 4');ln.setAttribute('pointer-events','none');"
+          + "  ln.style.stroke='var(--reqo-color-primary, var(--zk-color-primary))';ln.setAttribute('stroke-width','2');ln.setAttribute('stroke-dasharray','5 4');ln.setAttribute('pointer-events','none');"
           + "  svg.appendChild(ln); drag={from:nd.getAttribute('data-node'),svg:svg,ln:ln};"
           + "});"
           + "h.addEventListener('pointermove',function(ev){ if(!drag) return; var p=toSvg(drag.svg,ev); drag.ln.setAttribute('x2',p.x); drag.ln.setAttribute('y2',p.y); });"
@@ -141,7 +141,7 @@ public class WRoutingEditorForm extends ADForm {
         bar.appendChild(typeCombo);
 
         Button btnNew = new Button(RequestMsg.get("REQO_MapNewTransitionBtn"));
-        btnNew.setStyle("flex:none; white-space:nowrap; background:#9A1AE9; color:#FFFFFF; border:none; "
+        btnNew.setStyle("flex:none; white-space:nowrap; background:var(--reqo-color-primary, var(--zk-color-primary)); color:#FFFFFF; border:none; "
                 + "border-radius:8px; padding:7px 14px; font-size:12px; font-weight:700; cursor:pointer;");
         btnNew.addEventListener(Events.ON_CLICK, e -> showNewTransitionModal());
         bar.appendChild(btnNew);
@@ -382,7 +382,7 @@ public class WRoutingEditorForm extends ADForm {
         cancel.setStyle("background:#fff;color:#475569;border:1px solid #CBD5E1;border-radius:6px;padding:6px 14px;cursor:pointer;");
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
         Button create = new Button(RequestMsg.get("REQO_MapCreate"));
-        create.setStyle("background:#9A1AE9;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer;");
+        create.setStyle("background:var(--reqo-color-primary, var(--zk-color-primary));color:#fff;border:none;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer;");
         create.addEventListener(Events.ON_CLICK, e -> {
             createTransition(comboVal(fromCb), nameTb.getValue(), comboVal(toCb));
             dlg.detach();
@@ -538,12 +538,12 @@ public class WRoutingEditorForm extends ADForm {
         for (RoutingGraph.Node n : ns) {
             int x = xOf.get(n.id);
             int cx = x + NW / 2, cy = ROWY + NH / 2;
-            String fill = n.isClosed ? "#F1F5F9" : (n.isOpen ? "#EDE9FE" : "#FFFFFF");
-            String stroke = n.isClosed ? "#CBD5E1" : "#9A1AE9";
+            String fill = n.isClosed ? "#F1F5F9" : (n.isOpen ? "color-mix(in srgb, var(--reqo-color-primary, var(--zk-color-primary)) 14%, #FFFFFF)" : "#FFFFFF");
+            String stroke = n.isClosed ? "#CBD5E1" : "var(--reqo-color-primary, var(--zk-color-primary))";
             String nodeAttr = " data-node='" + n.id + "' data-cx='" + cx + "' data-cy='" + cy + "'";
             sb.append("<rect x='").append(x).append("' y='").append(ROWY).append("' rx='10' width='").append(NW)
-              .append("' height='").append(NH).append("' fill='").append(fill).append("' stroke='").append(stroke)
-              .append("' stroke-width='1.5' style='cursor:grab'").append(nodeAttr).append("/>");
+              .append("' height='").append(NH).append("' stroke-width='1.5' style='fill:").append(fill)
+              .append(";stroke:").append(stroke).append(";cursor:grab'").append(nodeAttr).append("/>");
             sb.append("<text x='").append(cx).append("' y='").append(cy + 4)
               .append("' text-anchor='middle' font-size='12' font-weight='700' fill='#0F172A' style='pointer-events:none'")
               .append(">").append(esc(trim(n.label, 20))).append("</text>");
@@ -627,7 +627,7 @@ public class WRoutingEditorForm extends ADForm {
     /** link "← Visão geral" no topo do painel de detalhe → volta pra lista de gatilhos. */
     private void addBackLink() {
         Label back = new Label(RequestMsg.get("REQO_MapOverview"));
-        back.setStyle("font-size:11px; font-weight:700; color:#9A1AE9; cursor:pointer; margin-bottom:8px;");
+        back.setStyle("font-size:11px; font-weight:700; color:var(--reqo-color-primary, var(--zk-color-primary)); cursor:pointer; margin-bottom:8px;");
         back.addEventListener(Events.ON_CLICK, e -> renderDefaultProps());
         propsPanel.appendChild(back);
     }
@@ -675,7 +675,7 @@ public class WRoutingEditorForm extends ADForm {
             card.appendChild(new Html(d.toString()));
             Hlayout efActions = new Hlayout();
             efActions.setStyle("gap:12px; padding:3px 10px; background:#F8FAFC; border-radius:0 0 4px 4px; border-left:3px solid " + effTypeColor(ef.type) + ";");
-            efActions.appendChild(linkLabel(RequestMsg.get("REQO_MapEditLink"), "#9A1AE9", e -> showEffectModal(transitionId, efId)));
+            efActions.appendChild(linkLabel(RequestMsg.get("REQO_MapEditLink"), "var(--reqo-color-primary, var(--zk-color-primary))", e -> showEffectModal(transitionId, efId)));
             efActions.appendChild(linkLabel(RequestMsg.get("REQO_MapRemoveLink"), "#B91C1C", e -> confirmDeleteEffect(efId, efType)));
             card.appendChild(efActions);
             propsPanel.appendChild(card);
@@ -687,7 +687,7 @@ public class WRoutingEditorForm extends ADForm {
         propsPanel.appendChild(sectionTitle(RequestMsg.get("REQO_MapTransition")));
         Hlayout actions = new Hlayout();
         actions.setStyle("gap:6px; flex-wrap:wrap; margin-top:2px;");
-        actions.appendChild(editBtn(RequestMsg.get("REQO_MapEditTarget"), "#9A1AE9", "#fff", "#9A1AE9",
+        actions.appendChild(editBtn(RequestMsg.get("REQO_MapEditTarget"), "var(--reqo-color-primary, var(--zk-color-primary))", "#fff", "var(--reqo-color-primary, var(--zk-color-primary))",
                 e -> showEditTargetModal(fedge)));
         actions.appendChild(editBtn(fedge.active ? RequestMsg.get("REQO_MapDeactivate") : RequestMsg.get("REQO_MapActivate"), "#fff", "#475569", "#CBD5E1",
                 e -> toggleTransition(fedge.transitionId, !fedge.active)));
@@ -739,7 +739,7 @@ public class WRoutingEditorForm extends ADForm {
         cancel.setStyle("background:#fff;color:#475569;border:1px solid #CBD5E1;border-radius:6px;padding:6px 12px;cursor:pointer;");
         cancel.addEventListener(Events.ON_CLICK, e -> dlg.detach());
         Button save = new Button(RequestMsg.get("REQO_MapSave"));
-        save.setStyle("background:#9A1AE9;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;");
+        save.setStyle("background:var(--reqo-color-primary, var(--zk-color-primary));color:#fff;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;");
         save.addEventListener(Events.ON_CLICK, e -> { retargetTransition(edge, comboVal(toCb)); dlg.detach(); });
         btns.appendChild(cancel);
         btns.appendChild(save);
@@ -849,7 +849,7 @@ public class WRoutingEditorForm extends ADForm {
         propsPanel.appendChild(sectionTitle(RequestMsg.get("REQO_MapEdit")));
         Div acts = new Div();
         acts.setStyle("display:flex; flex-wrap:wrap; gap:6px; margin-top:2px;");
-        acts.appendChild(editBtn(RequestMsg.get("REQO_MapEditTrigger"), "#9A1AE9", "#fff", "#9A1AE9", e -> showTriggerModal(ft.id)));
+        acts.appendChild(editBtn(RequestMsg.get("REQO_MapEditTrigger"), "var(--reqo-color-primary, var(--zk-color-primary))", "#fff", "var(--reqo-color-primary, var(--zk-color-primary))", e -> showTriggerModal(ft.id)));
         if (ft.effectId > 0)
             acts.appendChild(editBtn(RequestMsg.get("REQO_MapEditFiredEffect"), "#fff", "#0E7490", "#A5F3FC",
                     e -> showEffectModal(0, ft.effectId, ft.id)));
@@ -1011,7 +1011,7 @@ public class WRoutingEditorForm extends ADForm {
         "RKR_LinkMode", "RKR_LinkColumnName", "RKR_TargetLocator",
         "R_RequestType_ID", "RKR_RelationType", "RKR_InheritRecord", "RKR_TargetActionCode"
     };
-    private static final String PRIMARY_BTN = "background:#9A1AE9;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;";
+    private static final String PRIMARY_BTN = "background:var(--reqo-color-primary, var(--zk-color-primary));color:#fff;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;";
     private static final String SECONDARY_BTN = "background:#fff;color:#475569;border:1px solid #CBD5E1;border-radius:6px;padding:6px 12px;cursor:pointer;";
 
     private void showEffectModal(int transitionId, int effectId) { showEffectModal(transitionId, effectId, 0); }
@@ -1443,7 +1443,7 @@ public class WRoutingEditorForm extends ADForm {
 
     private Html sectionTitle(String s) {
         return new Html("<div style='font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;"
-                + "color:#9A1AE9;margin:10px 0 7px;'>" + esc(s) + "</div>");
+                + "color:var(--reqo-color-primary, var(--zk-color-primary));margin:10px 0 7px;'>" + esc(s) + "</div>");
     }
     private Html kv(String k, String v) {
         return new Html("<div style='margin-bottom:7px;'><div style='font-size:10px;color:#94A3B8;font-weight:700;'>"
