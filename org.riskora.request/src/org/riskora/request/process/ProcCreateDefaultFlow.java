@@ -24,6 +24,13 @@ import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.model.MRequestTransition;
 import org.riskora.request.service.RequestBoardConfig;
 
+import static org.riskora.request.service.RequestBoardConfig.STATUS_Done;
+import static org.riskora.request.service.RequestBoardConfig.STATUS_FollowUp;
+import static org.riskora.request.service.RequestBoardConfig.STATUS_InProgress;
+import static org.riskora.request.service.RequestBoardConfig.STATUS_InReview;
+import static org.riskora.request.service.RequestBoardConfig.STATUS_Open;
+import static org.riskora.request.service.RequestBoardConfig.STATUS_Waiting;
+
 /**
  * "Create Default Request Flow": gives a tenant a working request flow in one step, so the
  * orchestrator does something on an install without seeded data (it has no transitions until
@@ -32,7 +39,7 @@ import org.riskora.request.service.RequestBoardConfig;
  * <p>Creates, in the tenant of the context (organization *):
  * <ul>
  *   <li>a status category with the 6 statuses the Request Center knows by value
- *       (NI, EX, AF, AT, RV, EN);</li>
+ *       (OPEN, IN_PROGRESS, FOLLOW_UP, WAITING, IN_REVIEW, DONE);</li>
  *   <li>the request type "General", pointing to that category;</li>
  *   <li>the transitions and effects of the default flow (start, wait, follow up, review,
  *       transfer, ask, complete, cancel, reopen), valid for every request type;</li>
@@ -109,12 +116,12 @@ public class ProcCreateDefaultFlow extends SvrProcess {
                 clientId) == 0);
         category.saveEx();
 
-        status(category, "NI", "REQO_DF_StatusOpen", 10, true);
-        status(category, "EX", "REQO_DF_StatusInProgress", 20, false);
-        status(category, "AF", "REQO_DF_StatusFollowUp", 30, false);
-        status(category, "AT", "REQO_DF_StatusWaiting", 40, false);
-        status(category, "RV", "REQO_DF_StatusInReview", 50, false);
-        status(category, "EN", "REQO_DF_StatusDone", 60, false);
+        status(category, STATUS_Open, "REQO_DF_StatusOpen", 10, true);
+        status(category, STATUS_InProgress, "REQO_DF_StatusInProgress", 20, false);
+        status(category, STATUS_FollowUp, "REQO_DF_StatusFollowUp", 30, false);
+        status(category, STATUS_Waiting, "REQO_DF_StatusWaiting", 40, false);
+        status(category, STATUS_InReview, "REQO_DF_StatusInReview", 50, false);
+        status(category, STATUS_Done, "REQO_DF_StatusDone", 60, false);
         return category;
     }
 
@@ -126,7 +133,7 @@ public class ProcCreateDefaultFlow extends SvrProcess {
         st.setName(msg(nameKey));
         st.setSeqNo(seqNo);
         st.setIsDefault(isDefault);
-        boolean closed = "EN".equals(value);
+        boolean closed = STATUS_Done.equals(value);
         st.setIsOpen(!closed);
         st.setIsClosed(closed);
         // not "final close": a final close marks the request processed and Reopen stops working
@@ -157,37 +164,37 @@ public class ProcCreateDefaultFlow extends SvrProcess {
     // ---------------------------------------------------------------------
 
     private void createTransitions(int clientId) {
-        for (String from : new String[] { "NI", "AF", "AT", "RV" }) {
-            transition(from, "REQO_DF_ActStart", "EXECUTAR", 10, null, "REQO_DF_DescStart", "EX");
+        for (String from : new String[] { STATUS_Open, STATUS_FollowUp, STATUS_Waiting, STATUS_InReview }) {
+            transition(from, "REQO_DF_ActStart", MRequestTransition.ACTIONCODE_Start, 10, null, "REQO_DF_DescStart", STATUS_InProgress);
             complete(from);
         }
-        cancel("NI");
+        cancel(STATUS_Open);
 
-        transition("EX", "REQO_DF_ActWait", MRequestTransition.ACTIONCODE_Aguardar, 20, null, "REQO_DF_DescWait", "AT");
-        transition("EX", "REQO_DF_ActFollowUp", "ACOMPANHAR", 30, null, "REQO_DF_DescFollowUp", "AF");
-        transition("EX", "REQO_DF_ActReview", "REVISAR", 40, null, "REQO_DF_DescReview", "RV");
-        MRequestTransition transfer = transition("EX", "REQO_DF_ActTransfer",
-                MRequestTransition.ACTIONCODE_Encaminhar, 50, null, "REQO_DF_DescTransfer", null);
+        transition(STATUS_InProgress, "REQO_DF_ActWait", MRequestTransition.ACTIONCODE_Wait, 20, null, "REQO_DF_DescWait", STATUS_Waiting);
+        transition(STATUS_InProgress, "REQO_DF_ActFollowUp", MRequestTransition.ACTIONCODE_FollowUp, 30, null, "REQO_DF_DescFollowUp", STATUS_FollowUp);
+        transition(STATUS_InProgress, "REQO_DF_ActReview", MRequestTransition.ACTIONCODE_Review, 40, null, "REQO_DF_DescReview", STATUS_InReview);
+        MRequestTransition transfer = transition(STATUS_InProgress, "REQO_DF_ActTransfer",
+                MRequestTransition.ACTIONCODE_Transfer, 50, null, "REQO_DF_DescTransfer", null);
         save(effect(transfer, 10, EffectType.REASSIGN, msg("REQO_DF_EffReassign"), null),
                 m -> m.setRKR_RoutingMode(MRequestEffect.RKR_ROUTINGMODE_Prompt));
         // no role on the effect = the notification goes to the (new) responsible
         save(effect(transfer, 20, EffectType.NOTIFY, msg("REQO_DF_EffNotifyNew"), null),
                 m -> m.setRKR_Message(msg("REQO_DF_NotifyNewText")));
-        complete("EX");
-        cancel("EX");
+        complete(STATUS_InProgress);
+        cancel(STATUS_InProgress);
 
-        transition("EN", "REQO_DF_ActReopen", "REABRIR", 10, null, "REQO_DF_DescReopen", "EX");
+        transition(STATUS_Done, "REQO_DF_ActReopen", MRequestTransition.ACTIONCODE_Reopen, 10, null, "REQO_DF_DescReopen", STATUS_InProgress);
 
         // "Ask": from any status, creates a related request for someone else and waits for it
-        MRequestTransition ask = transition(null, "REQO_DF_ActAsk", "PEDIR", 15,
-                msg("REQO_DF_AskPrompt"), "REQO_DF_DescAsk", "AT");
-        save(effect(ask, 20, EffectType.CREATE_CHILD, msg("REQO_DF_EffCreateRelated"), statuses.get("NI")),
+        MRequestTransition ask = transition(null, "REQO_DF_ActAsk", MRequestTransition.ACTIONCODE_Ask, 15,
+                msg("REQO_DF_AskPrompt"), "REQO_DF_DescAsk", STATUS_Waiting);
+        save(effect(ask, 20, EffectType.CREATE_CHILD, msg("REQO_DF_EffCreateRelated"), statuses.get(STATUS_Open)),
                 m -> m.setRKR_RoutingMode(MRequestEffect.RKR_ROUTINGMODE_Prompt));
     }
 
     private void complete(String from) {
-        MRequestTransition tr = transition(from, "REQO_DF_ActComplete", MRequestTransition.ACTIONCODE_Finalizar, 90,
-                null, "REQO_DF_DescComplete", "EN");
+        MRequestTransition tr = transition(from, "REQO_DF_ActComplete", MRequestTransition.ACTIONCODE_Complete, 90,
+                null, "REQO_DF_DescComplete", STATUS_Done);
         save(effect(tr, 5, EffectType.VALIDATE, msg("REQO_DF_EffBlockOpenRelated"), null), m -> {
             m.setRKR_ValidateRule("NO_OPEN_CHILDREN");
             m.setRKR_Message(msg("REQO_DF_OpenRelatedMsg"));
@@ -195,8 +202,8 @@ public class ProcCreateDefaultFlow extends SvrProcess {
     }
 
     private void cancel(String from) {
-        transition(from, "REQO_DF_ActCancel", MRequestTransition.ACTIONCODE_Cancelar, 100,
-                msg("REQO_DF_CancelPrompt"), "REQO_DF_DescCancel", "EN");
+        transition(from, "REQO_DF_ActCancel", MRequestTransition.ACTIONCODE_Cancel, 100,
+                msg("REQO_DF_CancelPrompt"), "REQO_DF_DescCancel", STATUS_Done);
     }
 
     /**
@@ -283,18 +290,18 @@ public class ProcCreateDefaultFlow extends SvrProcess {
         create.set_ValueOfColumn("RKR_LinkMode", "NATIVE_REQUEST");
         create.saveEx();
         fieldMap(create, 10, "R_RequestType_ID", "CONSTANT", String.valueOf(sales.get_ID()));
-        fieldMap(create, 20, "R_Status_ID", "CONSTANT", String.valueOf(statuses.get("NI").get_ID()));
+        fieldMap(create, 20, "R_Status_ID", "CONSTANT", String.valueOf(statuses.get(STATUS_Open).get_ID()));
         fieldMap(create, 30, "Summary", "SOURCE_COLUMN", "Name");
         trigger(MUser.Table_ID, "AFTER_NEW", null, "IsSalesLead == 'Y'", create, 40);
 
         // lead status -> request status, from the active values of the LeadStatus list
         // (installs add their own values; anything not new/closed means "in progress")
         Map<String, List<String>> byStatus = new LinkedHashMap<>();
-        byStatus.put("NI", new ArrayList<>());
-        byStatus.put("EX", new ArrayList<>());
-        byStatus.put("EN", new ArrayList<>());
+        byStatus.put(STATUS_Open, new ArrayList<>());
+        byStatus.put(STATUS_InProgress, new ArrayList<>());
+        byStatus.put(STATUS_Done, new ArrayList<>());
         for (String value : leadStatusValues()) {
-            String to = LEAD_NEW.equals(value) ? "NI" : isLeadClosed(value) ? "EN" : "EX";
+            String to = LEAD_NEW.equals(value) ? STATUS_Open : isLeadClosed(value) ? STATUS_Done : STATUS_InProgress;
             byStatus.get(to).add(value);
         }
         int seq = 50;

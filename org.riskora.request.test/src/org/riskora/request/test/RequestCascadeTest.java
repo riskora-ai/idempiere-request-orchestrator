@@ -66,11 +66,11 @@ public class RequestCascadeTest extends RequiresDatabase {
             cat.setName("TEST cascata " + System.nanoTime());
             cat.setIsDefault(false);
             cat.saveEx();
-            stNI = status(cat, "NI", "Nao iniciado", 10, true, false, true);
-            stEX = status(cat, "EX", "Executando", 20, true, false, false);
-            stAG = status(cat, "AG", "Aguardando", 30, true, false, false);
-            stRV = status(cat, "RV", "Revisar", 40, true, false, false);
-            stEN = status(cat, "EN", "Encerrado", 50, false, true, false);
+            stNI = status(cat, "OPEN", "Open", 10, true, false, true);
+            stEX = status(cat, "IN_PROGRESS", "In progress", 20, true, false, false);
+            stAG = status(cat, "WAITING", "Waiting", 30, true, false, false);
+            stRV = status(cat, "IN_REVIEW", "In review", 40, true, false, false);
+            stEN = status(cat, "DONE", "Done", 50, false, true, false);
 
             tLead = type(cat, "TEST Lead");
             tOrc = type(cat, "TEST Orcamento");

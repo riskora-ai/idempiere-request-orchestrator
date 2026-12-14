@@ -914,15 +914,15 @@ public class WRequestForm extends ADForm {
         return "#F59E0B";                                                 // âmbar (Média/default)
     }
 
-    /** Cor do dot da coluna por status (Value NI/EX/AF/AT/RV/EN da migration 202609301300). */
+    /** Cor do dot da coluna por status (Value do fluxo padrão, RequestBoardConfig.STATUS_*). */
     private String statusColor(MStatus s) {
         String v = s.getValue();
-        if ("EX".equals(v)) return "#2563EB"; // Executando — azul
-        if ("AF".equals(v)) return "#D97706"; // Ação Futura — âmbar
-        if ("AT".equals(v)) return "#7C3AED"; // Em Espera — violeta
-        if ("RV".equals(v)) return "#EA580C"; // Revisar — laranja
-        if ("EN".equals(v)) return "#16A34A"; // Encerrado — verde
-        return "#94A3B8";                      // Não Iniciado / default — slate
+        if (RequestBoardConfig.STATUS_InProgress.equals(v)) return "#2563EB"; // azul
+        if (RequestBoardConfig.STATUS_FollowUp.equals(v)) return "#D97706";   // âmbar
+        if (RequestBoardConfig.STATUS_Waiting.equals(v)) return "#7C3AED";    // violeta
+        if (RequestBoardConfig.STATUS_InReview.equals(v)) return "#EA580C";   // laranja
+        if (RequestBoardConfig.STATUS_Done.equals(v)) return "#16A34A";       // verde
+        return "#94A3B8";                                                     // Open / default — slate
     }
 
     private void changeStatusTo(int reqId, int statusId) {
@@ -1520,8 +1520,8 @@ public class WRequestForm extends ADForm {
 
         renderRelatedLinks(r);
 
-        // banner âmbar quando Em Espera (status AT): nomeia quem/o quê espera + clicável (abre a relacionada)
-        if (st != null && "AT".equals(st.getValue())) {
+        // banner âmbar quando Em Espera (status WAITING): nomeia quem/o quê espera + clicável (abre a relacionada)
+        if (st != null && RequestBoardConfig.STATUS_Waiting.equals(st.getValue())) {
             List<MRequest> kids = childrenOf(r.get_ID());
             final MRequest waiting = kids.isEmpty() ? null : kids.get(kids.size() - 1); // a relacionada mais recente
             Div banner = new Div();
@@ -1626,7 +1626,7 @@ public class WRequestForm extends ADForm {
 
     /** Ações que vão pro kebab ⋯ (secundárias/destrutivas) em vez da barra forward. */
     private boolean isSecondaryAction(String code) {
-        return MRequestTransition.ACTIONCODE_Cancelar.equals(code) || "REABRIR".equals(code);
+        return MRequestTransition.ACTIONCODE_Cancel.equals(code) || MRequestTransition.ACTIONCODE_Reopen.equals(code);
     }
 
     /** Kebab ⋯ do cabeçalho: "abrir na janela nativa" + ações secundárias (Cancelar/Reabrir).
@@ -1643,7 +1643,7 @@ public class WRequestForm extends ADForm {
         for (MRequestTransition tr : secondary) {
             Menuitem mi = new Menuitem(tr.getName());
             if (!Util.isEmpty(tr.getDescription(), true)) mi.setTooltiptext(tr.getDescription());
-            if (MRequestTransition.ACTIONCODE_Cancelar.equals(tr.getRKR_ActionCode()))
+            if (MRequestTransition.ACTIONCODE_Cancel.equals(tr.getRKR_ActionCode()))
                 mi.setStyle("color:#B91C1C;");
             final MRequestTransition ftr = tr;
             mi.addEventListener(Events.ON_CLICK, e -> onExecuteAction(ftr));
@@ -2094,7 +2094,7 @@ public class WRequestForm extends ADForm {
         bar.setStyle("display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; padding:14px 0 10px 0; "
                 + "border-top:1px solid #E2E8F0; background:#FFFFFF;");
         for (MRequestTransition tr : actions) {
-            boolean primary = MRequestTransition.ACTIONCODE_Finalizar.equals(tr.getRKR_ActionCode());
+            boolean primary = MRequestTransition.ACTIONCODE_Complete.equals(tr.getRKR_ActionCode());
             Button b = new Button(tr.getName());
             b.setStyle(primary
                     ? "background:#9A1AE9 !important; color:#FFFFFF !important; border:none !important; border-radius:8px; padding:8px 16px; font-weight:700; cursor:pointer; font-size:13px;"

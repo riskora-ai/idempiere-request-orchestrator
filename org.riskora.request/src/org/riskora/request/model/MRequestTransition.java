@@ -15,13 +15,20 @@ public class MRequestTransition extends X_RKR_Request_Transition {
 
     private static final long serialVersionUID = 1L;
 
-    /** Códigos de ação de fábrica (RKR_ActionCode é String livre; aceita custom). */
-    public static final String ACTIONCODE_Finalizar = "FINALIZAR";
-    public static final String ACTIONCODE_FinalizarPendencia = "FINALIZAR_PENDENCIA";
-    public static final String ACTIONCODE_Aguardar = "AGUARDAR";
-    public static final String ACTIONCODE_Encaminhar = "ENCAMINHAR";
-    public static final String ACTIONCODE_Atualizar = "ATUALIZAR";
-    public static final String ACTIONCODE_Cancelar = "CANCELAR";
+    /**
+     * Action codes of the default flow. RKR_ActionCode is free text, so a flow can add its own;
+     * the Request Center treats {@link #ACTIONCODE_Complete} as the primary action and
+     * {@link #ACTIONCODE_Cancel}/{@link #ACTIONCODE_Reopen} as secondary ones.
+     */
+    public static final String ACTIONCODE_Start = "START";
+    public static final String ACTIONCODE_Wait = "WAIT";
+    public static final String ACTIONCODE_FollowUp = "FOLLOW_UP";
+    public static final String ACTIONCODE_Review = "REVIEW";
+    public static final String ACTIONCODE_Transfer = "TRANSFER";
+    public static final String ACTIONCODE_Ask = "ASK";
+    public static final String ACTIONCODE_Complete = "COMPLETE";
+    public static final String ACTIONCODE_Cancel = "CANCEL";
+    public static final String ACTIONCODE_Reopen = "REOPEN";
 
     public MRequestTransition(Properties ctx, int RKR_Request_Transition_ID, String trxName) {
         super(ctx, RKR_Request_Transition_ID, trxName);

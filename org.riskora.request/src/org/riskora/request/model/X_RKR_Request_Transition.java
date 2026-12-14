@@ -177,7 +177,7 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 	}
 
 	/** Set Codigo da Acao.
-		@param RKR_ActionCode FINALIZAR, AGUARDAR_TERCEIROS, ENCAMINHAR, ATUALIZAR, CANCELAR ou custom
+		@param RKR_ActionCode Stable code of the outgoing action (e.g. COMPLETE, TRANSFER)
 	*/
 	public void setRKR_ActionCode (String RKR_ActionCode)
 	{
@@ -185,7 +185,7 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 	}
 
 	/** Get Codigo da Acao.
-		@return FINALIZAR, AGUARDAR_TERCEIROS, ENCAMINHAR, ATUALIZAR, CANCELAR ou custom
+		@return Stable code of the outgoing action (e.g. COMPLETE, TRANSFER)
 	  */
 	public String getRKR_ActionCode()
 	{

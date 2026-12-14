@@ -59,12 +59,13 @@ public class ProcCreateDefaultFlowTest extends RequiresDatabase {
     @Test
     public void refusesWhenTenantAlreadyHasAFlow() {
         Assume.assumeTrue(activeTransitions() > 0);
+        int categoriesBefore = count("SELECT COUNT(*) FROM R_StatusCategory WHERE AD_Client_ID=?");
 
         ProcessInfo pi = run(false);
 
         Assert.assertTrue(pi.isError());
         Assert.assertTrue(pi.getSummary(), pi.getSummary().contains("already has a request flow"));
-        Assert.assertEquals(0, count("SELECT COUNT(*) FROM R_StatusCategory WHERE AD_Client_ID=? AND Name='Requests'"));
+        Assert.assertEquals(categoriesBefore, count("SELECT COUNT(*) FROM R_StatusCategory WHERE AD_Client_ID=?"));
     }
 
     @Test
@@ -83,7 +84,7 @@ public class ProcCreateDefaultFlowTest extends RequiresDatabase {
         List<List<Object>> st = DB.getSQLArrayObjectsEx(trxName,
                 "SELECT Value, IsOpen, IsClosed, IsFinalClose, IsDefault FROM R_Status"
                 + " WHERE R_StatusCategory_ID=? ORDER BY SeqNo", categoryId);
-        Assert.assertEquals("[NI, EX, AF, AT, RV, EN]", st.stream().map(r -> r.get(0)).toList().toString());
+        Assert.assertEquals("[OPEN, IN_PROGRESS, FOLLOW_UP, WAITING, IN_REVIEW, DONE]", st.stream().map(r -> r.get(0)).toList().toString());
         Assert.assertEquals("Y", st.get(0).get(4));
         Assert.assertEquals("N", st.get(5).get(1));
         Assert.assertEquals("Y", st.get(5).get(2));
@@ -98,7 +99,7 @@ public class ProcCreateDefaultFlowTest extends RequiresDatabase {
                 + " AND e.RKR_EffectType='SET_STATUS')"));
         // "Ask" is available in every status
         Assert.assertEquals(1, count("SELECT COUNT(*) FROM RKR_Request_Transition WHERE AD_Client_ID=? AND IsActive='Y'"
-                + " AND RKR_ActionCode='PEDIR' AND R_Status_ID IS NULL"));
+                + " AND RKR_ActionCode='ASK' AND R_Status_ID IS NULL"));
         // without the Lead integration, no trigger
         Assert.assertEquals(triggersBefore, count("SELECT COUNT(*) FROM RKR_Request_Trigger WHERE AD_Client_ID=?"));
     }

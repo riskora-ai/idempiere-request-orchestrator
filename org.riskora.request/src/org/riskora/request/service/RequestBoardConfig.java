@@ -22,6 +22,14 @@ public final class RequestBoardConfig {
 
     public static final String SYSCONFIG_STATUSCATEGORY = "RKR_REQUEST_STATUSCATEGORY_ID";
 
+    /** R_Status.Value the Request Center knows (column colors, the "waiting" banner). */
+    public static final String STATUS_Open = "OPEN";
+    public static final String STATUS_InProgress = "IN_PROGRESS";
+    public static final String STATUS_FollowUp = "FOLLOW_UP";
+    public static final String STATUS_Waiting = "WAITING";
+    public static final String STATUS_InReview = "IN_REVIEW";
+    public static final String STATUS_Done = "DONE";
+
     private RequestBoardConfig() {}
 
     public static int statusCategoryId(Properties ctx) {
