@@ -1,8 +1,8 @@
 /**
- * Serviços de fachada do orquestrador, consumidos cross-bundle.
+ * Orchestrator facade services, usable from other bundles.
  *
- * {@code OrchestratorService.get()} (singleton, padrão do fork — ver
- * EntitlementService) expõe p.ex. getAvailableActions(request) para a UI
- * renderizar os botões de "ações de saída" a partir da config.
+ * {@code OrchestratorService.get()} (singleton) exposes e.g.
+ * getAvailableActions(request), which the UI uses to render the outgoing action
+ * buttons from the configuration.
  */
 package org.riskora.request.service;

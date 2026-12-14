@@ -16,55 +16,46 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * Funções de data para fórmulas JEXL do motor, expostas no namespace {@code datas}.
+ * Date functions for JEXL expressions, registered under the {@code dates} namespace
+ * (English names) and the {@code datas} namespace (Portuguese names, kept for
+ * compatibility). JEXL has no date arithmetic of its own, so conditions based on the age
+ * of an event (e.g. "opened more than 30 days ago") need these helpers.
  *
- * <p><b>Por que existe:</b> o JEXL do motor não faz aritmética de data. Regras de
- * crédito que dependem da idade de um evento (restrição &gt; 24 meses, empresa
- * fundada há menos de 6 meses, CLT há mais de 1 ano, QSA alterado há menos de 30
- * dias) não eram automatizáveis — vinham sendo contornadas com simplificações
- * conservadoras + análise manual. O único apoio era {@code ANO_ATUAL}
- * (do {@code FormulaParser} da Riskora), que só resolve contas de ano inteiro (idade de veículo).</p>
- *
- * <p>Espelha {@link RkMath}: os avaliadores de expressão registram uma instância desta
- * classe no namespace {@code datas}, normaliza {@code Datas.} → {@code datas:} antes
- * de avaliar e libera o acesso reflexivo via {@code ClassPermissions} escopado (só
- * esta classe), preservando o sandbox {@code RESTRICTED} do JEXL pro resto. API
- * exposta às fórmulas (nomes em PT, público das políticas):</p>
+ * <p>Like {@link RkMath}, the expression evaluators register one instance of this class,
+ * rewrite the dotted spelling ({@code Dates.} → {@code dates:}, {@code Datas.} →
+ * {@code datas:}) before evaluating, and allow reflective access to this class only via a
+ * scoped {@code ClassPermissions}, keeping the JEXL {@code RESTRICTED} sandbox for
+ * everything else. API (Portuguese alias in parentheses):</p>
  *
  * <pre>
- * Datas.mesesDesde(DATA)   → BigDecimal, meses completos entre DATA e hoje
- * Datas.diasDesde(DATA)    → BigDecimal, dias corridos entre DATA e hoje
- * Datas.anosDesde(DATA)    → BigDecimal, anos completos (idade, tempo de fundação)
- * Datas.mesesEntre(A, B)   → BigDecimal, meses completos entre duas datas
- * Datas.diasEntre(A, B)    → BigDecimal, dias corridos entre duas datas
- * Datas.valida(DATA)       → boolean, true se o valor é uma data parseável
+ * Dates.monthsSince(D)     (mesesDesde) → BigDecimal, full months between D and today
+ * Dates.daysSince(D)       (diasDesde)  → BigDecimal, days between D and today
+ * Dates.yearsSince(D)      (anosDesde)  → BigDecimal, full years between D and today
+ * Dates.monthsBetween(A,B) (mesesEntre) → BigDecimal, full months from A to B
+ * Dates.daysBetween(A,B)   (diasEntre)  → BigDecimal, days from A to B
+ * Dates.isValid(D)         (valida)     → boolean, true if the value is a parseable date
  * </pre>
  *
- * <p><b>Semântica strict (fail-loud):</b> valor null, vazio ou não parseável
- * <b>lança</b> {@link IllegalArgumentException} com o valor recebido + formatos
- * aceitos — coerente com o modo strict do parser e o fail-closed do motor
- * (componente mandatory com data quebrada → revisão manual forçada, nunca valor
- * inventado; anti-padrão do zero-válido). Campo opcional se trata explicitamente na
- * fórmula com {@link #valida(Object)} em curto-circuito:
- * {@code Datas.valida(D) ? Datas.mesesDesde(D) : 999} (JEXL {@code ?:} é lazy).</p>
+ * <p><b>Strict (fail-loud) semantics:</b> a null, empty or unparseable value throws
+ * {@link IllegalArgumentException} with the received value and the accepted formats; a
+ * value is never invented. Optional fields must be guarded explicitly with
+ * {@link #isValid(Object)}, which short-circuits:
+ * {@code Dates.isValid(D) ? Dates.monthsSince(D) : 999} (JEXL {@code ?:} is lazy).</p>
  *
- * <p><b>Relógio e determinismo:</b> "hoje" usa o fuso do servidor (o do JVM), como o resto do
- * iDempiere; o servidor precisa rodar no fuso do negócio. O {@link Clock} é injetável pra teste
- * determinístico
- * ({@code Clock.fixed(...)}). Funções relativas a "hoje" tornam o score dependente da
- * data de execução — reprocessar meses depois muda o resultado (a restrição
- * envelhece). É o comportamento correto pra crédito; a análise expira via
- * {@code z_ValidityDays} de todo jeito.</p>
+ * <p><b>Clock:</b> "today" uses the server (JVM) time zone, like the rest of iDempiere, so the
+ * server must run in the business time zone. The {@link Clock} is injectable for
+ * deterministic tests ({@code Clock.fixed(...)}). Functions relative to "today" make results
+ * depend on the evaluation date: re-evaluating later can give a different result.</p>
  */
 public final class RkDate {
 
-    /** Nome do namespace registrado no JEXL ({@code datas:func(...)}). */
+    /** Namespace with the Portuguese names ({@code datas:func(...)}), kept for compatibility. */
     public static final String NAMESPACE = "datas";
 
-    /** Mesmo objeto com os nomes em inglês ({@code dates:func(...)}, grafia {@code Dates.}). */
+    /** Namespace with the English names ({@code dates:func(...)}, dotted spelling {@code Dates.}). */
     public static final String NAMESPACE_EN = "dates";
 
-    // uuuu (ano proleptico) em vez de yyyy (ano-de-era) pra não exigir era no resolver.
+    // uuuu (proleptic year) instead of yyyy (year-of-era) so the resolver does not require an era.
     private static final DateTimeFormatter FMT_DDMMYYYY =
             DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ROOT);
     private static final DateTimeFormatter FMT_ISO =
@@ -72,8 +63,8 @@ public final class RkDate {
     private static final DateTimeFormatter FMT_YYYYMMDD =
             DateTimeFormatter.ofPattern("uuuuMMdd", Locale.ROOT);
     private static final DateTimeFormatter FMT_MMYYYY =
-            DateTimeFormatter.ofPattern("MM/uuuu", Locale.ROOT); // sumários Serasa → dia 1
-    // Janela 2000: dd/MM/yy mapeia o ano de 2 dígitos pra 2000-2099.
+            DateTimeFormatter.ofPattern("MM/uuuu", Locale.ROOT); // resolved to day 1
+    // dd/MM/yy maps the 2-digit year to 2000-2099.
     private static final DateTimeFormatter FMT_DDMMYY = new DateTimeFormatterBuilder()
             .appendPattern("dd/MM/")
             .appendValueReduced(ChronoField.YEAR, 2, 2, 2000)
@@ -87,44 +78,44 @@ public final class RkDate {
 
     private final Clock clock;
 
-    /** Relógio de sistema no fuso do servidor. */
+    /** System clock in the server time zone. */
     public RkDate() {
         this(Clock.systemDefaultZone());
     }
 
-    /** Relógio injetável — testes usam {@code Clock.fixed(...)} pra determinismo. */
+    /** Injectable clock; tests use {@code Clock.fixed(...)} for determinism. */
     public RkDate(Clock clock) {
         this.clock = clock;
     }
 
-    // ================= API exposta às fórmulas (namespace datas:) =================
+    // ============== Portuguese names (datas:), kept for compatibility ==============
 
-    /** Meses completos entre {@code data} e hoje (24m − 1 dia → 23). */
+    /** Same as {@link #monthsSince(Object)}. */
     public BigDecimal mesesDesde(Object data) {
         return BigDecimal.valueOf(ChronoUnit.MONTHS.between(parse(data), hoje()));
     }
 
-    /** Dias corridos entre {@code data} e hoje. */
+    /** Same as {@link #daysSince(Object)}. */
     public BigDecimal diasDesde(Object data) {
         return BigDecimal.valueOf(ChronoUnit.DAYS.between(parse(data), hoje()));
     }
 
-    /** Anos completos entre {@code data} e hoje (idade, tempo de fundação). */
+    /** Same as {@link #yearsSince(Object)}. */
     public BigDecimal anosDesde(Object data) {
         return BigDecimal.valueOf(ChronoUnit.YEARS.between(parse(data), hoje()));
     }
 
-    /** Meses completos entre duas datas (A → B). Negativo se B anterior a A. */
+    /** Same as {@link #monthsBetween(Object, Object)}. */
     public BigDecimal mesesEntre(Object a, Object b) {
         return BigDecimal.valueOf(ChronoUnit.MONTHS.between(parse(a), parse(b)));
     }
 
-    /** Dias corridos entre duas datas (A → B). Negativo se B anterior a A. */
+    /** Same as {@link #daysBetween(Object, Object)}. */
     public BigDecimal diasEntre(Object a, Object b) {
         return BigDecimal.valueOf(ChronoUnit.DAYS.between(parse(a), parse(b)));
     }
 
-    /** {@code true} se o valor é uma data parseável (null/vazio/lixo → false). */
+    /** Same as {@link #isValid(Object)}. */
     public boolean valida(Object data) {
         try {
             parse(data);
@@ -134,9 +125,9 @@ public final class RkDate {
         }
     }
 
-    // ===================== same API, English names (dates:) =====================
+    // =========================== English names (dates:) ===========================
 
-    /** Full months between {@code date} and today. */
+    /** Full months between {@code date} and today (24 months minus 1 day → 23). */
     public BigDecimal monthsSince(Object date) {
         return mesesDesde(date);
     }
@@ -161,7 +152,7 @@ public final class RkDate {
         return diasEntre(a, b);
     }
 
-    /** {@code true} when the value is a parseable date. */
+    /** {@code true} when the value is a parseable date (null, empty or garbage → false). */
     public boolean isValid(Object date) {
         return valida(date);
     }
@@ -177,9 +168,9 @@ public final class RkDate {
     }
 
     /**
-     * Parser multi-formato tolerante (os bureaus misturam formatos). Aceita String
-     * e objetos java.time/java.util.Date; lança {@link IllegalArgumentException} com
-     * mensagem clara pra null/vazio/não-parseável.
+     * Lenient multi-format parser (data sources mix formats). Accepts String,
+     * java.time and java.util.Date values; throws {@link IllegalArgumentException} for
+     * null, empty or unparseable values.
      */
     private LocalDate parse(Object value) {
         if (value == null) {
@@ -207,7 +198,7 @@ public final class RkDate {
             throw new IllegalArgumentException(errMsg(value));
         }
 
-        // ISO datetime (yyyy-MM-dd'T'HH:mm:ss...) — trunca a hora.
+        // ISO datetime (yyyy-MM-dd'T'HH:mm:ss...): drop the time part.
         int t = s.indexOf('T');
         if (t < 0) {
             t = s.indexOf('t');
@@ -217,8 +208,8 @@ public final class RkDate {
         }
 
         try {
-            // Ordem: específico primeiro. .matches() é full-anchor, então dd/MM/yyyy
-            // não colide com dd/MM/yy nem MM/yyyy com dd/MM/yyyy.
+            // .matches() is fully anchored, so dd/MM/yyyy does not collide with dd/MM/yy
+            // nor MM/yyyy with dd/MM/yyyy.
             if (P_DDMMYYYY.matcher(s).matches()) {
                 return LocalDate.parse(s, FMT_DDMMYYYY);
             }
@@ -235,7 +226,7 @@ public final class RkDate {
                 return LocalDate.parse(s, FMT_YYYYMMDD);
             }
         } catch (DateTimeParseException e) {
-            // Casou o shape mas é data impossível (ex.: 32/13/2024) — fail-loud.
+            // Shape matched but the date is impossible (e.g. 32/13/2024).
             throw new IllegalArgumentException(errMsg(value), e);
         }
         throw new IllegalArgumentException(errMsg(value));

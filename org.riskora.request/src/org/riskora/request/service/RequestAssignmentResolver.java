@@ -13,16 +13,16 @@ import org.riskora.request.spi.IRequestAIChooser;
 import org.riskora.request.i18n.RequestMsg;
 
 /**
- * Resolve o responsável de uma solicitação a partir de um papel-pool + modo —
- * usado tanto na CRIAÇÃO (delegate {@code @BeforeNew} por tipo) quanto em FLUXO
- * (efeito REASSIGN com RoutingMode ROUND_ROBIN/AI).
+ * Resolves the person responsible for a request from a pool role and a mode. Used both on
+ * creation (per-type {@code @BeforeNew} delegate) and in the flow (REASSIGN effect with
+ * RoutingMode ROUND_ROBIN/AI).
  *
- * <p><b>Regras + IA.</b> O pool (membros do papel) é o guardrail das regras. No
- * modo IA, consulta o chooser genérico {@link IRequestAIChooser} (se registrado) que
- * escolhe DENTRO do pool e só crava com confiança alta; qualquer outro caso (modo R,
- * IA sem convicção, IA ausente, erro) cai no <b>round-robin por carga</b> — o membro
- * do pool com menos solicitações abertas. A lógica por carga (rótulo dos candidatos +
- * fallback {@link #leastLoaded}) é específica de PESSOA e mora aqui, não no chooser.
+ * <p><b>Rules + AI.</b> The pool (members of the role) is the guardrail. In AI mode the
+ * generic {@link IRequestAIChooser} (if registered) picks WITHIN the pool and only commits
+ * when confident; in every other case (mode R, low confidence, no chooser, error) it falls
+ * back to <b>load-based round-robin</b>: the pool member with the fewest open requests. The
+ * load logic (candidate labels and the {@link #leastLoaded} fallback) is person-specific
+ * and lives here, not in the chooser.
  */
 public final class RequestAssignmentResolver {
 
@@ -34,31 +34,32 @@ public final class RequestAssignmentResolver {
     private RequestAssignmentResolver() {}
 
     /**
-     * Auto-atribuição na criação por TIPO: lê {@code RKR_AutoAssignMode}/{@code AD_Role_ID}
-     * (pool)/{@code RKR_AssignCriteria} do {@code R_RequestType} e grava
-     * {@code SalesRep_ID}/{@code AD_Role_ID} no request (sem salvar — uso em {@code @BeforeNew}).
+     * Auto-assignment on creation, by request TYPE: reads {@code RKR_AutoAssignMode},
+     * {@code AD_Role_ID} (pool) and {@code RKR_AssignCriteria} from {@code R_RequestType} and
+     * sets {@code SalesRep_ID}/{@code AD_Role_ID} on the request (without saving; meant for
+     * {@code @BeforeNew}).
      *
-     * <p>Centraliza o que o {@code RequestAutoAssignDelegate} fazia inline, pra ser
-     * reusável pela CLASSIFICAÇÃO por IA (que, ao trocar o tipo, precisa re-atribuir pelo
-     * tipo novo). Resolve a ordem indefinida dos dois handlers {@code @BeforeNew}:
+     * <p>Shared by {@code RequestAutoAssignDelegate} and the AI classification (which must
+     * re-assign when it changes the type). Handles the undefined order of the two
+     * {@code @BeforeNew} handlers:
      * <ul>
-     *   <li>delegate chama com {@code force=false} (pula se já há responsável);</li>
-     *   <li>a classificação chama com {@code force=true} depois de setar o tipo
-     *       (re-atribui pelo tipo classificado, vencendo quem rodou antes).</li>
+     *   <li>the delegate calls with {@code force=false} (skips if already assigned);</li>
+     *   <li>the classification calls with {@code force=true} after setting the type
+     *       (re-assigns by the classified type, overriding whichever ran first).</li>
      * </ul>
-     * Subdemandas ({@code R_RequestRelated_ID>0}) são puladas. Tipo sem modo = no-op.
+     * Sub-requests ({@code R_RequestRelated_ID>0}) are skipped. Type without a mode = no-op.
      *
-     * @return {@code true} se atribuiu
+     * @return {@code true} if assigned
      */
     public static boolean applyAutoAssign(MRequest r, boolean force) {
         if (r == null || r.getR_RequestRelated_ID() > 0) return false;
-        if (!force && r.getSalesRep_ID() > 0) return false; // já atribuído e não é pra forçar
+        if (!force && r.getSalesRep_ID() > 0) return false; // already assigned and not forced
         int typeId = r.getR_RequestType_ID();
         if (typeId <= 0) return false;
         String trx = r.get_TrxName();
         String mode = DB.getSQLValueString(trx,
                 "SELECT RKR_AutoAssignMode FROM R_RequestType WHERE R_RequestType_ID=?", typeId);
-        if (Util.isEmpty(mode, true)) return false; // auto-atribuição desligada no tipo
+        if (Util.isEmpty(mode, true)) return false; // auto-assign disabled for the type
         int poolRole = DB.getSQLValueEx(trx,
                 "SELECT COALESCE(AD_Role_ID,0) FROM R_RequestType WHERE R_RequestType_ID=?", typeId);
         if (poolRole <= 0) {
@@ -79,7 +80,7 @@ public final class RequestAssignmentResolver {
         return false;
     }
 
-    /** Resumo da solicitação pro contexto da IA de atribuição. */
+    /** Request summary used as context for the assignment AI. */
     private static String reqContext(MRequest r) {
         String t = r.get_ValueAsString("Title");
         return "Tipo " + r.getR_RequestType_ID()
@@ -88,7 +89,7 @@ public final class RequestAssignmentResolver {
     }
 
     /**
-     * @return AD_User_ID escolhido no pool, ou 0 se o pool estiver vazio.
+     * @return AD_User_ID chosen from the pool, or 0 if the pool is empty.
      */
     public static int resolve(int poolRoleId, String mode, String criteria, String requestContext,
             Properties ctx, String trxName) {
@@ -107,12 +108,12 @@ public final class RequestAssignmentResolver {
                 log.info("AI auto-assign: user " + pick + " (pool role " + poolRoleId + ")");
                 return pick;
             }
-            // confiança baixa / IA ausente / erro → round-robin por carga
+            // low confidence / no AI / error → load-based round-robin
         }
         return leastLoaded(pool, trxName);
     }
 
-    /** Membro do pool com menos solicitações ABERTAS (R_Status.IsClosed='N'). */
+    /** Pool member with the fewest OPEN requests (R_Status.IsClosed='N'). */
     private static int leastLoaded(int[] pool, String trxName) {
         int best = 0;
         long bestCount = Long.MAX_VALUE;
@@ -123,7 +124,7 @@ public final class RequestAssignmentResolver {
         return best;
     }
 
-    /** Nº de solicitações abertas do responsável (0 se indefinido). */
+    /** Number of open requests of the user (0 if undefined). */
     private static int openLoad(int uid, String trxName) {
         int c = DB.getSQLValueEx(trxName,
                 "SELECT COUNT(*) FROM R_Request r JOIN R_Status s ON s.R_Status_ID=r.R_Status_ID"
@@ -132,16 +133,15 @@ public final class RequestAssignmentResolver {
     }
 
     /**
-     * Consulta o chooser de IA (opcional) p/ escolher a PESSOA. Monta os candidatos
-     * rotulados com a carga (buildRoster vive aqui, não no chooser) e a orientação
-     * (critério do tipo + equilíbrio de carga). Retorna 0 se ausente/sem convicção/erro
-     * → fallback round-robin.
+     * Asks the optional AI chooser to pick the PERSON. Builds the candidates labelled with
+     * their load and the guidance (type criteria + load balancing). Returns 0 when there is
+     * no chooser, low confidence or an error, so the caller falls back to round-robin.
      */
     private static int aiPick(int[] pool, String criteria, String requestContext, Properties ctx, String trxName) {
         try {
             IServiceHolder<IRequestAIChooser> ref = Service.locator().locate(IRequestAIChooser.class);
             IRequestAIChooser ai = ref != null ? ref.getService() : null;
-            if (ai == null) return 0; // sem impl registrada → round-robin
+            if (ai == null) return 0; // no implementation registered → round-robin
             LinkedHashMap<Integer, String> options = new LinkedHashMap<>();
             for (int uid : pool) {
                 String name = DB.getSQLValueString(trxName, "SELECT Name FROM AD_User WHERE AD_User_ID=?", uid);

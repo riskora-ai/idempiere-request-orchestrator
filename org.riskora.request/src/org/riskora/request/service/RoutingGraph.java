@@ -4,11 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Modelo (POJO) da máquina de estados do orquestrador, pronto pra serializar (JSON) e
- * desenhar no editor visual: nós = status, arestas = transições (destino vem do efeito
- * {@code SET_STATUS}), + gatilhos. Sem dependência de JSON aqui (a UI serializa) — mantém
- * o bundle {@code org.riskora.request} neutro. Fonte única: as mesmas tabelas RKR_/R_Status
- * que o grid AD; o editor é só outra vista.
+ * POJO model of the orchestrator state machine, ready to serialize (JSON) and draw in the
+ * visual editor: nodes = statuses, edges = transitions (target comes from the
+ * {@code SET_STATUS} effect), plus triggers. No JSON dependency here (the UI serializes).
+ * Built from the same tables as the standard windows; the editor is just another view.
  */
 public class RoutingGraph {
 
@@ -16,31 +15,31 @@ public class RoutingGraph {
     public List<Edge> edges = new ArrayList<>();
     public List<Trig> triggers = new ArrayList<>();
 
-    /** Nó = R_Status (coluna do kanban). */
+    /** Node = R_Status (board column). */
     public static class Node {
         public int id;            // R_Status_ID
-        public String value;      // R_Status.Value (ex.: 10_Em Aberto)
+        public String value;      // R_Status.Value
         public String label;      // R_Status.Name
-        public int seqNo;         // ordem (layout em camadas)
+        public int seqNo;         // order (layered layout)
         public boolean isOpen;
         public boolean isClosed;
     }
 
-    /** Aresta = RKR_Request_Transition (origem R_Status_ID → destino do SET_STATUS). */
+    /** Edge = RKR_Request_Transition (source R_Status_ID → SET_STATUS target). */
     public static class Edge {
         public int transitionId;
         public String action;         // RKR_ActionCode
-        public String label;          // Name do botão
-        public int fromStatus;        // R_Status_ID origem (0 = qualquer)
-        public int toStatus;          // destino (SET_STATUS scope CURRENT; 0 = não muda status)
-        public int typeId;            // R_RequestType_ID (0 = qualquer)
-        public boolean active = true; // IsActive da transição (editor pode incluir inativas tracejadas)
+        public String label;          // button name
+        public int fromStatus;        // source R_Status_ID (0 = any)
+        public int toStatus;          // target (SET_STATUS scope CURRENT; 0 = status unchanged)
+        public int typeId;            // R_RequestType_ID (0 = any)
+        public boolean active = true; // transition IsActive (the editor may include inactive ones, dashed)
         public String confirmPrompt;
         public String availableLogic;
         public List<Eff> effects = new ArrayList<>();
     }
 
-    /** Efeito (propriedade da aresta). */
+    /** Effect (edge property). */
     public static class Eff {
         public int id;
         public int seqNo;
@@ -54,12 +53,12 @@ public class RoutingGraph {
         public String validateRule;
     }
 
-    /** Gatilho por evento (inbound). */
+    /** Event trigger (inbound). */
     public static class Trig {
         public int id;
         public String name;
         public String event;          // RKR_TriggerEvent
-        public int tableId;           // AD_Table observada
+        public int tableId;           // watched AD_Table
         public String tableName;
         public String watchColumns;
         public String condition;

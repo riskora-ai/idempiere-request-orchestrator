@@ -17,29 +17,29 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 
 /**
- * Escolha por IA do orquestrador — a FEATURE: "o LLM escolhe UM id de um conjunto rotulado,
- * pelo conteúdo + orientação". Registrada como {@link IRequestAIChooser} (ranking 0). O CALLER
- * monta/rotula os candidatos ({@code options}) e dá a orientação ({@code guidance}) — esta
- * classe é agnóstica ao domínio (não conhece pessoa/carga nem tipo).
+ * Default {@link IRequestAIChooser} (ranking 0): "the LLM picks ONE id from a labelled set,
+ * based on the content and the guidance". The CALLER builds and labels the candidates
+ * ({@code options}) and gives the {@code guidance}; this class is domain-agnostic (it knows
+ * nothing about people, load or request types).
  *
- * <p>QUAL modelo chamar (e a bilhetagem) é infraestrutura, plugada por {@link IRequestLLM}:
- * a Riskora (produto por feature + {@code Z_Usage}) ou o bundle opcional
- * {@code org.riskora.request.ai.anthropic}. Sem {@link IRequestLLM}, a escolha fica desligada.
+ * <p>WHICH model to call (and usage accounting) is infrastructure, plugged in through
+ * {@link IRequestLLM} (e.g. the optional {@code org.riskora.request.ai.anthropic} bundle or a
+ * host platform implementation). Without an {@link IRequestLLM}, AI choice is disabled.
  *
- * <p>Limiar de confiança por SysConfig, por {@code featureTag}:
+ * <p>Confidence threshold via SysConfig, per {@code featureTag}:
  * <ul>
  *   <li>{@code ROUTING}  → {@code RKR_ASSIGN_AI_MIN_CONFIDENCE} (0.80)</li>
  *   <li>{@code CLASSIFY} → {@code RKR_CLASSIFY_AI_MIN_CONFIDENCE} (0.70)</li>
  * </ul>
- * Devolve {@link IRequestAIChooser.Result#NONE} (→ fallback do caller) quando a IA está
- * desligada, indisponível, sem convicção, ou escolhe um id fora dos candidatos; caso
- * contrário, devolve o id escolhido + confiança + motivo.
+ * Returns {@link IRequestAIChooser.Result#NONE} (caller falls back) when the AI is disabled,
+ * unavailable, not confident, or picks an id outside the candidates; otherwise the chosen id,
+ * confidence and reason.
  */
 public class RequestAIChooser implements IRequestAIChooser {
 
     private static final CLogger log = CLogger.getCLogger(RequestAIChooser.class);
 
-    /** Exemplo-shape da saída (padrão das features de IA do fork — não é JSON Schema formal). */
+    /** Example of the expected output shape (not a formal JSON Schema). */
     static final String SCHEMA = ""
             + "{\n"
             + "  \"chosen_id\": 0,\n"
@@ -87,7 +87,7 @@ public class RequestAIChooser implements IRequestAIChooser {
         }
     }
 
-    /** Limiar de confiança da feature (SysConfig por client). */
+    /** Confidence threshold of the feature (SysConfig, per client). */
     protected double minConfidence(String featureTag, Properties ctx) {
         boolean classify = "CLASSIFY".equals(featureTag);
         String confKey = classify ? "RKR_CLASSIFY_AI_MIN_CONFIDENCE" : "RKR_ASSIGN_AI_MIN_CONFIDENCE";
@@ -95,7 +95,7 @@ public class RequestAIChooser implements IRequestAIChooser {
         return MSysConfig.getDoubleValue(confKey, defConf, Env.getAD_Client_ID(ctx));
     }
 
-    /** O {@link IRequestLLM} de maior ranking, ou null. */
+    /** The highest-ranked {@link IRequestLLM}, or null. */
     protected IRequestLLM locateLLM() {
         try {
             IServiceHolder<IRequestLLM> ref = Service.locator().locate(IRequestLLM.class);
@@ -106,7 +106,7 @@ public class RequestAIChooser implements IRequestAIChooser {
         }
     }
 
-    /** Renderiza os candidatos: "- id=.. rótulo" por linha (ordem preservada se LinkedHashMap). */
+    /** Renders the candidates as "- id=.. label" lines (order preserved for a LinkedHashMap). */
     static String renderOptions(Map<Integer, String> options) {
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<Integer, String> e : options.entrySet())
@@ -114,7 +114,7 @@ public class RequestAIChooser implements IRequestAIChooser {
         return sb.toString();
     }
 
-    /** Prompt de sistema; {@code language} = idioma do "reason" (vai pra trilha que o usuário lê). */
+    /** System prompt; {@code language} is the language of the "reason" (shown to users in the routing trail). */
     static String buildSystemPrompt(String guidance, String language) {
         StringBuilder sb = new StringBuilder();
         sb.append("You choose ONLY ONE id from the list of OPTIONS that best fits the request, ")

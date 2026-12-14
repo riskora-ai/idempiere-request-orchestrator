@@ -19,15 +19,15 @@ import com.anthropic.models.messages.OutputConfig;
 import com.anthropic.models.messages.StopReason;
 
 /**
- * {@link IRequestLLM} com o SDK oficial da Anthropic — a infra de LLM do orquestrador para
- * instalações SEM a Riskora (que registra a dela com ranking maior). Configuração por SysConfig
- * (nível client):
+ * Default {@link IRequestLLM} backed by the official Anthropic Java SDK. A host platform can
+ * register its own {@link IRequestLLM} with a higher service ranking to replace it.
+ * <p>
+ * Configured through client-level SysConfig:
  * <ul>
- *   <li>{@code REQO_AI_API_KEY} — chave da API; vazia = escolha por IA desligada.</li>
- *   <li>{@code REQO_AI_MODEL} — modelo (default {@code claude-opus-5-5}).</li>
+ *   <li>{@code REQO_AI_API_KEY} — API key; empty disables AI choice.</li>
+ *   <li>{@code REQO_AI_MODEL} — model (default {@code claude-opus-5-5}).</li>
  * </ul>
- * Sem bilhetagem: quem instala sozinho paga a Anthropic direto. Recusa, erro ou timeout →
- * {@code null} (a escolha fica sem decisão e o caller usa o fallback).
+ * A refusal, error or timeout returns {@code null} (no decision), so the caller uses its fallback.
  */
 public class AnthropicRequestLLM implements IRequestLLM {
 
@@ -37,7 +37,7 @@ public class AnthropicRequestLLM implements IRequestLLM {
     static final String KEY_MODEL = "REQO_AI_MODEL";
     static final String DEFAULT_MODEL = "claude-opus-5-5";
 
-    /** Um client por chave (OkHttp mantém pool de conexões; não recriar a cada chamada). */
+    /** One client per API key: OkHttp keeps a connection pool, so do not recreate it per call. */
     private static volatile String cachedKey;
     private static volatile AnthropicClient cachedClient;
 
@@ -94,7 +94,7 @@ public class AnthropicRequestLLM implements IRequestLLM {
             if (cachedClient == null || !apiKey.equals(cachedKey)) {
                 cachedClient = AnthropicOkHttpClient.builder()
                         .apiKey(apiKey)
-                        // chamada dentro da trx de criação da solicitação: timeout curto
+                        // called inside the request creation transaction: keep the timeout short
                         .timeout(Duration.ofSeconds(60))
                         .maxRetries(1)
                         .build();

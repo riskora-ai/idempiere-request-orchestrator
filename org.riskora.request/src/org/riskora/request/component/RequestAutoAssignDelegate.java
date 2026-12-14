@@ -9,11 +9,12 @@ import org.osgi.service.event.Event;
 import org.riskora.request.service.RequestAssignmentResolver;
 
 /**
- * Auto-atribuição na CRIAÇÃO (regras + IA). {@code @BeforeNew} em R_Request: delega pro
- * {@link RequestAssignmentResolver#applyAutoAssign(MRequest, boolean)} com
- * {@code force=false} (idempotente — pula se já há responsável). A lógica vive no resolver
- * pra ser reusada pela classificação por IA, que re-atribui pelo tipo classificado com
- * {@code force=true} — resolvendo a ordem indefinida entre este handler e o da classificação.
+ * Auto-assignment on CREATION (rules + AI). {@code @BeforeNew} on R_Request: delegates to
+ * {@link RequestAssignmentResolver#applyAutoAssign(MRequest, boolean)} with
+ * {@code force=false} (idempotent: skips if already assigned). The logic lives in the
+ * resolver so the AI classification can re-assign by the classified type with
+ * {@code force=true}, which makes the order of this handler and the classification one
+ * irrelevant.
  */
 @EventTopicDelegate
 @ModelEventTopic(modelClass = MRequest.class)

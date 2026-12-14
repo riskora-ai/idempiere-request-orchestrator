@@ -4,32 +4,26 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /**
- * Funções matemáticas para fórmulas JEXL do motor, expostas no namespace {@code math}.
+ * Math functions for JEXL expressions, registered under the {@code math} namespace.
  *
- * <p><b>Por que existe:</b> as fórmulas de política (componentes, hard stops,
- * parâmetros calculados) usam {@code Math.max/min/abs/...} assumindo o
- * {@code java.lang.Math}. Mas (1) o JEXL não tem namespace {@code Math} por
- * padrão e (2) os operandos do motor são {@link BigDecimal} — e
- * {@code java.lang.Math} só tem overloads primitivos (int/long/double), que o
- * JEXL não coage a partir de BigDecimal (erro "unsolvable abs(BigDecimal)").
- * Resultado histórico: TODA fórmula com {@code Math.*} avaliava pra null e o
- * componente/hard stop era silenciosamente excluído do scoring.</p>
+ * <p><b>Why:</b> expressions are written with {@code Math.max/min/abs/...} as if it were
+ * {@code java.lang.Math}, but (1) JEXL has no {@code Math} namespace by default and (2)
+ * operands are usually {@link BigDecimal}, while {@code java.lang.Math} only has primitive
+ * overloads that JEXL does not coerce from BigDecimal ("unsolvable abs(BigDecimal)"), so
+ * such expressions would silently evaluate to null.</p>
  *
- * <p>Os avaliadores de expressão (o {@code DefaultRequestExpressionEvaluator} do plugin
- * e o {@code FormulaParser} da Riskora) registram uma instância desta classe no namespace
- * {@code math} e normaliza {@code Math.} → {@code math:} antes de avaliar, então
- * as fórmulas existentes funcionam sem reescrita. O acesso reflexivo a esta
- * classe é liberado por um {@code ClassPermissions} escopado (só esta classe),
- * preservando o sandbox {@code RESTRICTED} do JEXL 3.3 pro resto.</p>
+ * <p>The expression evaluators register one instance of this class under {@code math} and
+ * rewrite {@code Math.} → {@code math:} before evaluating, so expressions work unchanged.
+ * Reflective access is allowed for this class only via a scoped {@code ClassPermissions},
+ * keeping the JEXL {@code RESTRICTED} sandbox for everything else.</p>
  *
- * <p>Todos os métodos recebem {@link Object} (o JEXL passa Byte/Integer/Long pra
- * literais e BigDecimal pras variáveis) e retornam BigDecimal, coagindo via
- * {@link #bd(Object)}. Operando null lança erro explícito — coerente com o modo
- * strict do parser (dado incompleto em motor financeiro = erro, não silêncio).</p>
+ * <p>All methods take {@link Object} (JEXL passes Byte/Integer/Long for literals and
+ * BigDecimal for variables) and return BigDecimal, coercing via {@link #bd(Object)}. A null
+ * operand throws an explicit error instead of failing silently.</p>
  */
 public final class RkMath {
 
-    /** Nome do namespace registrado no JEXL ({@code math:func(...)}). */
+    /** JEXL namespace name ({@code math:func(...)}). */
     public static final String NAMESPACE = "math";
 
     private static BigDecimal bd(Object o) {
@@ -60,9 +54,8 @@ public final class RkMath {
     public BigDecimal ceil(Object a) { return bd(a).setScale(0, RoundingMode.CEILING); }
 
     /**
-     * Potência. Expoente inteiro usa {@link BigDecimal#pow(int)} (exato);
-     * expoente fracionário usa {@link Math#pow(double, double)} — antes o
-     * expoente era truncado via intValue() (2^2.5 virava 2^2 silenciosamente).
+     * Power. An integer exponent uses {@link BigDecimal#pow(int)} (exact); a fractional
+     * exponent uses {@link Math#pow(double, double)} (result scale 6).
      */
     public BigDecimal pow(Object a, Object b) {
         BigDecimal base = bd(a);
@@ -72,13 +65,13 @@ public final class RkMath {
                 return base.pow(exp.intValueExact());
             }
         } catch (ArithmeticException e) {
-            // Expoente inteiro fora do range de int — cai no caminho double
+            // Integer exponent out of int range: fall back to double
         }
         return new BigDecimal(Math.pow(base.doubleValue(), exp.doubleValue()))
                 .setScale(6, RoundingMode.HALF_UP);
     }
 
-    /** Raiz quadrada (via double — precisão suficiente pra scoring 0-1000). */
+    /** Square root, computed via double (result scale 6). */
     public BigDecimal sqrt(Object a) {
         return new BigDecimal(Math.sqrt(bd(a).doubleValue())).setScale(6, RoundingMode.HALF_UP);
     }

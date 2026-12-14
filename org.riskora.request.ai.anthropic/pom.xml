@@ -23,8 +23,8 @@
 							<goal>copy</goal>
 						</goals>
 						<configuration>
-							<!-- SDK oficial da Anthropic (anthropic-java) + dependências de runtime,
-							     versões fixas. Baixados no build para lib/ (fora do git, *.jar). -->
+							<!-- Official Anthropic SDK (anthropic-java) and its runtime dependencies,
+							     pinned. Downloaded into lib/ at build time (not in git). -->
 							<artifactItems>
 								<artifactItem>
 									<groupId>com.anthropic</groupId>

@@ -15,32 +15,33 @@ import org.riskora.request.model.MRequestTransition;
 import org.riskora.request.model.X_RKR_Request_Effect;
 
 /**
- * Serializa a máquina de estados do orquestrador ({@link RoutingGraph}) pro editor visual:
- * nós = {@code R_Status} da categoria, arestas = {@code RKR_Request_Transition} (destino lido
- * do efeito {@code SET_STATUS} escopo CURRENT), propriedades = efeitos, + gatilhos. Lê as MESMAS
- * tabelas que o grid AD — fonte única, zero duplicação. Neutro (sem JSON; a UI serializa).
+ * Builds the orchestrator state machine ({@link RoutingGraph}) for the visual editor:
+ * nodes = {@code R_Status} of the category, edges = {@code RKR_Request_Transition} (target
+ * taken from the {@code SET_STATUS} effect with scope CURRENT), edge properties = effects,
+ * plus triggers. Reads the same tables as the standard windows. No JSON here; the UI
+ * serializes.
  */
 public class RoutingGraphService {
 
     private static final CLogger log = CLogger.getCLogger(RoutingGraphService.class);
 
     /**
-     * @param statusCategoryId categoria de status (colunas do kanban)
-     * @param requestTypeId    tipo (0 = todas as transições; &gt;0 = desse tipo + curinga NULL)
+     * @param statusCategoryId status category (board columns)
+     * @param requestTypeId    request type (0 = all transitions; &gt;0 = this type plus NULL wildcard)
      */
     public RoutingGraph build(Properties ctx, int statusCategoryId, int requestTypeId, String trxName) {
         return build(ctx, statusCategoryId, requestTypeId, false, trxName);
     }
 
     /**
-     * @param includeInactive quando true, inclui transições inativas (editor as desenha tracejadas
-     *                        pra permitir reativar); efeitos exibidos seguem só ativos.
+     * @param includeInactive if true, include inactive transitions (the editor draws them dashed
+     *                        so they can be reactivated); only active effects are included.
      */
     public RoutingGraph build(Properties ctx, int statusCategoryId, int requestTypeId,
             boolean includeInactive, String trxName) {
         RoutingGraph g = new RoutingGraph();
 
-        // --- Nós: R_Status da categoria ---
+        // --- Nodes: R_Status of the category ---
         List<org.compiere.model.MStatus> statuses = new Query(ctx, "R_Status",
                 "R_StatusCategory_ID=? AND IsActive='Y'", trxName)
                 .setParameters(statusCategoryId).setOrderBy("SeqNo").list();
@@ -55,7 +56,7 @@ public class RoutingGraphService {
             g.nodes.add(n);
         }
 
-        // --- Arestas: transições (tipo-específico + curinga) ---
+        // --- Edges: transitions (type-specific + wildcard) ---
         String tWhere = includeInactive ? "1=1" : "IsActive='Y'";
         Object[] tParams;
         if (requestTypeId > 0) {
@@ -93,7 +94,7 @@ public class RoutingGraphService {
                 ee.message = ef.getRKR_Message();
                 ee.validateRule = ef.getRKR_ValidateRule();
                 e.effects.add(ee);
-                // destino da aresta = SET_STATUS escopo CURRENT (ou sem escopo = CURRENT)
+                // edge target = SET_STATUS with scope CURRENT (empty scope means CURRENT)
                 if (X_RKR_Request_Effect.RKR_EFFECTTYPE_SetStatus.equals(ee.type) && e.toStatus == 0
                         && (Util.isEmpty(ee.scope, true)
                             || X_RKR_Request_Effect.RKR_TARGETSCOPE_Current.equals(ee.scope))) {
@@ -103,7 +104,7 @@ public class RoutingGraphService {
             g.edges.add(e);
         }
 
-        // --- Gatilhos (inbound) ---
+        // --- Triggers (inbound) ---
         String sql = "SELECT trg.RKR_Request_Trigger_ID, trg.Name, trg.RKR_TriggerEvent, trg.AD_Table_ID, "
                 + "t.TableName, trg.RKR_WatchColumns, trg.RKR_Condition, "
                 + "COALESCE(trg.RKR_Request_Effect_ID,0), COALESCE(trg.RKR_Request_Transition_ID,0) "

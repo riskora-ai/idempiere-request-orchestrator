@@ -4,45 +4,46 @@ import java.util.Map;
 import java.util.Properties;
 
 /**
- * SPI opcional de ESCOLHA por IA — primitivo genérico "o LLM escolhe UM id de um
- * conjunto rotulado, pelo conteúdo + orientação". Mantém o bundle
- * {@code org.riskora.request} NEUTRO (os fallbacks não dependem de IA). Um bundle
- * Riskora (ex.: org.riskora.base, que tem a stack de IA) registra uma impl como
- * serviço OSGi; os callers a descobrem via {@code Service.locator()} e, se ausente,
- * caem no seu próprio fallback.
+ * Optional SPI for AI choice: a generic primitive where "the LLM picks ONE id from a
+ * labelled set, based on the content and the guidance". The engine does not depend on
+ * it (every caller has a non-AI fallback). The plugin ships a default implementation
+ * ({@code org.riskora.request.ai.RequestAIChooser}, ranking 0) that delegates the model call
+ * to {@link IRequestLLM}; a host platform can register its own with a higher
+ * {@code service.ranking}. Callers locate it via {@code Service.locator()} and fall back
+ * when it is absent.
  *
- * <p>Dois usos (mesmo primitivo, callers diferentes montam os candidatos):
+ * <p>Two uses (same primitive, each caller builds its own candidates):
  * <ul>
- *   <li><b>Atribuição</b> ({@code featureTag="ROUTING"}) — candidatos = pessoas do
- *       pool; o {@code RequestAssignmentResolver} rotula com a carga e cai no
- *       round-robin por carga se a IA não decidir.</li>
- *   <li><b>Classificação</b> ({@code featureTag="CLASSIFY"}) — candidatos = tipos
- *       ativos (nome+descrição); o {@code OrchestratorEngine} seta o tipo escolhido.</li>
+ *   <li><b>Assignment</b> ({@code featureTag="ROUTING"}): candidates = people in the pool;
+ *       {@code RequestAssignmentResolver} labels them with their load and falls back to
+ *       load-based round-robin if the AI does not decide.</li>
+ *   <li><b>Classification</b> ({@code featureTag="CLASSIFY"}): candidates = active request
+ *       types (name + description); {@code OrchestratorEngine} sets the chosen type.</li>
  * </ul>
  *
- * <p>Contrato: a IA escolhe DENTRO dos candidatos (guardrail) e só "crava" com
- * confiança alta — retorna {@link Result#NONE} (id 0) quando sem convicção/IA off/erro,
- * deixando o caller cair no seu fallback. O {@code Result} também expõe a confiança e o
- * motivo da escolha (a trilha de roteamento registra ambos). <b>Transação:</b> pode ser
- * chamada dentro da trx de criação da solicitação — timeout curto, nunca segura locks.
+ * <p><b>Contract:</b> the AI chooses WITHIN the candidates (guardrail) and only commits when
+ * confident; it returns {@link Result#NONE} (id 0) on low confidence, AI disabled or error,
+ * letting the caller fall back. {@link Result} also carries the confidence and the reason
+ * (both are recorded in the routing trail). <b>Transaction:</b> may be called inside the
+ * request creation transaction, so use a short timeout and never hold locks.
  */
 public interface IRequestAIChooser {
 
     /**
-     * @param options    candidatos: id → rótulo legível (o caller monta e rotula; a
-     *                   ordem de iteração é preservada — use {@code LinkedHashMap})
-     * @param guidance   como escolher (orientação do caller: "equilibre carga" /
-     *                   "o tipo cujo escopo melhor casa")
-     * @param content    conteúdo da solicitação (título + resumo)
-     * @param featureTag feature p/ billing/config: {@code "ROUTING"} (pessoa) ou
-     *                   {@code "CLASSIFY"} (tipo)
-     * @param ctx        contexto da sessão
-     * @return escolha ({@link Result}: id ∈ options + confiança + motivo), ou
-     *         {@link Result#NONE} (id 0) se não decidir
+     * @param options    candidates: id → human-readable label (built by the caller; iteration
+     *                   order is preserved, so use a {@code LinkedHashMap})
+     * @param guidance   how to choose (caller guidance, e.g. "balance the workload" or
+     *                   "the type whose scope fits best")
+     * @param content    request content (title + summary)
+     * @param featureTag feature, for configuration and usage accounting: {@code "ROUTING"}
+     *                   (person) or {@code "CLASSIFY"} (type)
+     * @param ctx        session context
+     * @return the choice ({@link Result}: id from {@code options}, confidence and reason), or
+     *         {@link Result#NONE} (id 0) when undecided
      */
     Result choose(Map<Integer, String> options, String guidance, String content, String featureTag, Properties ctx);
 
-    /** Resultado da escolha: {@code id} ∈ options (0 = sem decisão), confiança (0-1) e motivo (1 frase). */
+    /** Choice result: {@code id} from the options (0 = no decision), confidence (0-1) and reason (one sentence). */
     final class Result {
         public final int id;
         public final double confidence;

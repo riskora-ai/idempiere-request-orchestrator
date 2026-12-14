@@ -5,33 +5,32 @@ import org.compiere.util.CLogger;
 import org.compiere.util.Util;
 
 /**
- * Trilha (auditável) da decisão automática de roteamento, acumulada na coluna
- * {@code R_Request.RKR_RoutingNote} durante o {@code BEFORE_NEW} (classificação +
- * atribuição). Um delegate {@code @AfterNew} ({@code RequestRoutingTrailDelegate}) lê a
- * nota e emite dela uma iteração INTERNA ({@code R_RequestUpdate} com
- * {@code ConfidentialTypeEntry='I'}) na timeline da Central — visível ao time, nunca ao
- * externo/parceiro.
+ * Auditable trail of the automatic routing decision, accumulated in
+ * {@code R_Request.RKR_RoutingNote} during {@code BEFORE_NEW} (classification +
+ * assignment). An {@code @AfterNew} delegate ({@code RequestRoutingTrailDelegate}) reads the
+ * note and posts it as an INTERNAL entry ({@code R_RequestUpdate} with
+ * {@code ConfidentialTypeEntry='I'}) on the Request Center timeline: visible to the team,
+ * never to external users.
  *
- * <p>É a fonte persistida/portável do "porquê" da decisão (o que antes só vivia em
- * log/{@code Z_Usage}) e a base da futura auditoria guiada. Degrada em silêncio
- * pré-migration (coluna ausente → no-op).
+ * <p>It is the persisted record of why the decision was made. If the column does not exist
+ * (migration not applied) it is a no-op.
  */
 public final class RoutingTrail {
 
     private static final CLogger log = CLogger.getCLogger(RoutingTrail.class);
 
-    /** Coluna Riskora (RKR_) em R_Request que carrega e persiste a trilha. */
+    /** R_Request column that holds the trail. */
     public static final String COLUMN = "RKR_RoutingNote";
 
-    /** Teto da coluna (VARCHAR 2000) — a trilha trunca em vez de estourar o save. */
+    /** Column size (VARCHAR 2000); the trail is truncated instead of failing the save. */
     private static final int MAX = 2000;
 
     private RoutingTrail() {}
 
-    /** Acumula uma linha na trilha (no-op seguro se a coluna ainda não existe). */
+    /** Appends a line to the trail (no-op if the column does not exist). */
     public static void append(MRequest r, String line) {
         if (r == null || Util.isEmpty(line, true)) return;
-        if (r.get_ColumnIndex(COLUMN) < 0) return; // pré-migration: degrada silencioso
+        if (r.get_ColumnIndex(COLUMN) < 0) return; // migration not applied
         try {
             String cur = r.get_ValueAsString(COLUMN);
             String next = Util.isEmpty(cur, true) ? line.trim() : cur + "\n" + line.trim();

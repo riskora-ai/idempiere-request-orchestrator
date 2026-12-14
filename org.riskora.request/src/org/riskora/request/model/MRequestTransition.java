@@ -4,12 +4,8 @@ import java.sql.ResultSet;
 import java.util.Properties;
 
 /**
- * Modelo de {@code RKR_Request_Transition} — de-para (tipo, status de origem,
- * ação) que declara uma "ação de saída" disponível a partir de uma coluna do
- * kanban. Tem N {@link MRequestEffect}.
- *
- * <p>Wrapper de negócio sobre o {@link X_RKR_Request_Transition} gerado.
- * Validações/invariantes (beforeSave) entram na Fase 1.
+ * Model of {@code RKR_Request_Transition}: maps (request type, source status, action) to
+ * an outgoing action available from a board column. Has N {@link MRequestEffect}s.
  */
 public class MRequestTransition extends X_RKR_Request_Transition {
 

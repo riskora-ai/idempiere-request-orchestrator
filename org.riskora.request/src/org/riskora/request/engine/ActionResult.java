@@ -1,15 +1,15 @@
 package org.riskora.request.engine;
 
 /**
- * Resultado da execução de uma ação pelo {@link OrchestratorEngine}.
+ * Result of an action executed by the {@link OrchestratorEngine}.
  */
 public class ActionResult {
 
     private final boolean success;
     private final String message;
     private final int childRequestId;
-    private int createdTableId;   // Fase D: alvo de navegação (AD_Table do registro criado)
-    private int createdRecordId;  // Fase D: PK do registro criado (CREATE_RECORD/CREATE_CHILD)
+    private int createdTableId;   // navigation target: AD_Table_ID of the created record
+    private int createdRecordId;  // navigation target: ID of the created record (CREATE_RECORD/CREATE_CHILD)
 
     private ActionResult(boolean success, String message, int childRequestId) {
         this.success = success;
@@ -32,10 +32,10 @@ public class ActionResult {
     public boolean isSuccess() { return success; }
     public String getMessage() { return message; }
 
-    /** Id da solicitação filha criada (0 se nenhuma). */
+    /** ID of the created child request (0 if none). */
     public int getChildRequestId() { return childRequestId; }
 
-    /** Fase D: registra o registro criado (tabela + PK) como alvo de navegação. */
+    /** Sets the created record (table + ID) as the navigation target. */
     public ActionResult withCreated(int tableId, int recordId) {
         this.createdTableId = tableId;
         this.createdRecordId = recordId;
@@ -43,6 +43,6 @@ public class ActionResult {
     }
     public int getCreatedTableId() { return createdTableId; }
     public int getCreatedRecordId() { return createdRecordId; }
-    /** True se a ação criou um registro navegável. */
+    /** True if the action created a record to navigate to. */
     public boolean hasCreatedRecord() { return createdTableId > 0 && createdRecordId > 0; }
 }

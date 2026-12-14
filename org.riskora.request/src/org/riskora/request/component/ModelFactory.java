@@ -9,10 +9,9 @@ import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.model.MRequestTransition;
 
 /**
- * Mapeia os nomes de tabela RKR_Request_* para as classes de modelo M*.
- * Registrado como {@link IModelFactory} via OSGI-INF/requestmodelfactory.xml
- * (service.ranking=1). Tabelas fora do dominio do orquestrador retornam null
- * (caem no DefaultModelFactory / GenericPO).
+ * Maps the RKR_Request_* table names to the M* model classes. Registered as
+ * {@link IModelFactory} via OSGI-INF/requestmodelfactory.xml (service.ranking=1). Other
+ * tables return null (handled by DefaultModelFactory / GenericPO).
  */
 public class ModelFactory implements IModelFactory {
 

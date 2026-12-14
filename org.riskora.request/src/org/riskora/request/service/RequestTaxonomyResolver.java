@@ -11,24 +11,23 @@ import org.compiere.util.DB;
 import org.compiere.util.Env;
 
 /**
- * Resolve a cascata da taxonomia de solicitações — <b>fonte única</b> consumida
- * pelo form ZK bespoke ({@code WRequestForm}) e por qualquer caller. O form não
- * herda {@code AD_Val_Rule} de dicionário (é ZK custom, monta os próprios
- * dropdowns), então a regra de cascata vive aqui.
+ * Resolves the request taxonomy cascade (type → category → group). Single source used by
+ * the custom ZK form ({@code WRequestForm}) and any other caller; the form builds its own
+ * dropdowns and does not inherit dictionary {@code AD_Val_Rule}s, so the cascade rule
+ * lives here.
  *
- * <p>Modelo (migrations {@code 202610191000} + {@code 202610191500}):
+ * <p>Model:
  * <ul>
  *   <li>{@code R_RequestType.RKR_RestrictsCategory} / {@code RKR_RestrictsGroup}
- *       (Y/N): flag EXPLÍCITO. {@code N}/null/tipo inválido ⇒ mostra tudo.</li>
- *   <li>{@code RKR_RequestTypeCategory} (tipo→categoria): categorias válidas do tipo.</li>
- *   <li>{@code RKR_RequestTypeGroup} (tipo→grupo, + {@code R_Category_ID} nullable):
- *       co-relação POR TIPO. {@code R_Category_ID} NULL = grupo vale pra qualquer
- *       categoria (desvinculado); preenchido = grupo só quando aquela categoria.</li>
+ *       (Y/N): explicit flag. {@code N}, null or an invalid type ⇒ show everything.</li>
+ *   <li>{@code RKR_RequestTypeCategory} (type→category): valid categories of the type.</li>
+ *   <li>{@code RKR_RequestTypeGroup} (type→group, with nullable {@code R_Category_ID}):
+ *       per-type relation. {@code R_Category_ID} NULL = the group applies to any
+ *       category; set = the group applies only to that category.</li>
  * </ul>
  *
- * <p>Sem cache (postura MVP "sempre fresh do banco", igual {@code OrchestratorService}):
- * a config muda raramente e o volume é baixo. Singleton do fork, igual
- * {@code EntitlementService.get()} / {@code OrchestratorService.get()}.
+ * <p>No cache (always read from the database, like {@code OrchestratorService}): the
+ * configuration rarely changes and the volume is low.
  */
 public class RequestTaxonomyResolver {
 
@@ -46,14 +45,14 @@ public class RequestTaxonomyResolver {
         return instance;
     }
 
-    /** O tipo restringe categorias? ({@code RKR_RestrictsCategory='Y'}). Default N (permissivo). */
+    /** Whether the type restricts categories ({@code RKR_RestrictsCategory='Y'}). Default N (permissive). */
     public boolean restrictsCategory(int requestTypeId, String trxName) {
         if (requestTypeId <= 0) return false;
         return "Y".equals(DB.getSQLValueString(trxName,
                 "SELECT RKR_RestrictsCategory FROM R_RequestType WHERE R_RequestType_ID=?", requestTypeId));
     }
 
-    /** O tipo restringe grupos? ({@code RKR_RestrictsGroup='Y'}). Default N (permissivo). */
+    /** Whether the type restricts groups ({@code RKR_RestrictsGroup='Y'}). Default N (permissive). */
     public boolean restrictsGroup(int requestTypeId, String trxName) {
         if (requestTypeId <= 0) return false;
         return "Y".equals(DB.getSQLValueString(trxName,
@@ -61,9 +60,9 @@ public class RequestTaxonomyResolver {
     }
 
     /**
-     * {@code R_Category_ID} válidos para o tipo (ordenados por nome). Tipo sem
-     * {@code RestrictsCategory='Y'} (ou tipo inválido) ⇒ TODAS as categorias
-     * ativas do client (+ System 0).
+     * Valid {@code R_Category_ID}s for the type, ordered by name. A type without
+     * {@code RestrictsCategory='Y'} (or an invalid type) ⇒ all active categories of the
+     * client (and System).
      */
     public List<Integer> categoriesForType(Properties ctx, int requestTypeId, String trxName) {
         int clientId = Env.getAD_Client_ID(ctx);
@@ -81,12 +80,12 @@ public class RequestTaxonomyResolver {
     }
 
     /**
-     * {@code R_Group_ID} válidos para (tipo, categoria), ordenados por nome.
+     * Valid {@code R_Group_ID}s for (type, category), ordered by name.
      * <ul>
-     *   <li>Tipo sem {@code RestrictsGroup='Y'} (ou inválido) ⇒ TODOS os grupos ativos do client.</li>
-     *   <li>{@code categoryId <= 0} (categoria ainda não escolhida) ⇒ todos os grupos do tipo
-     *       (ignora o acoplamento, não bloqueia o usuário).</li>
-     *   <li>categoria escolhida ⇒ grupos com {@code R_Category_ID} NULL (desvinculado) OU = categoria.</li>
+     *   <li>Type without {@code RestrictsGroup='Y'} (or invalid) ⇒ all active groups of the client.</li>
+     *   <li>{@code categoryId <= 0} (no category chosen yet) ⇒ all groups of the type
+     *       (ignores the category link so the user is not blocked).</li>
+     *   <li>Category chosen ⇒ groups with {@code R_Category_ID} NULL or equal to the category.</li>
      * </ul>
      */
     public List<Integer> groupsForType(Properties ctx, int requestTypeId, int categoryId, String trxName) {
@@ -112,7 +111,7 @@ public class RequestTaxonomyResolver {
                 requestTypeId, categoryId);
     }
 
-    /** Executa um SELECT cujo PRIMEIRO campo é o ID desejado; devolve a lista (ordem do SQL). */
+    /** Runs a SELECT whose first column is the ID; returns the IDs in SQL order. */
     private List<Integer> queryIds(String trxName, String sql, Object... params) {
         List<Integer> out = new ArrayList<>();
         PreparedStatement ps = null;

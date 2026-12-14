@@ -6,9 +6,8 @@ import org.riskora.request.process.ProcCreateDefaultFlow;
 import org.riskora.request.process.ProcExecuteRequestAction;
 
 /**
- * Carrega os processos do orquestrador por classname. Registrado como
+ * Instantiates the orchestrator processes by class name. Registered as
  * {@link IProcessFactory} via OSGI-INF/requestprocessfactory.xml (ranking 1).
- * (No fork, {@code @Process} sozinho não basta — precisa de uma factory.)
  */
 public class ProcessFactory implements IProcessFactory {
 

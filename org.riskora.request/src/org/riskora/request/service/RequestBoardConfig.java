@@ -7,16 +7,17 @@ import org.compiere.util.DB;
 import org.compiere.util.Env;
 
 /**
- * Qual fluxo de status (R_StatusCategory) a Central de Solicitações mostra no tenant.
+ * Which status flow (R_StatusCategory) the Request Center shows for the tenant.
  *
- * <p>Ordem de resolução:
+ * <p>Resolution order:
  * <ol>
- *   <li>SysConfig {@value #SYSCONFIG_STATUSCATEGORY} do client (&gt; 0);</li>
- *   <li>a categoria marcada como padrão ({@code IsDefault='Y'}) do client;</li>
- *   <li>a única categoria ativa do client, se houver só uma.</li>
+ *   <li>the client's SysConfig {@value #SYSCONFIG_STATUSCATEGORY} (&gt; 0);</li>
+ *   <li>the client's category marked as default ({@code IsDefault='Y'});</li>
+ *   <li>the client's only active category, if there is exactly one.</li>
  * </ol>
- * Nada disso → 0, e a Central avisa que falta configurar. Assim o plugin funciona num
- * iDempiere limpo sem ID fixo, e cada cliente (Riskora, Udiaço…) aponta o seu fluxo.
+ * Otherwise 0, and the Request Center warns that configuration is missing. This way the
+ * plugin works on a clean iDempiere without hard-coded IDs, and each tenant points to its
+ * own flow.
  */
 public final class RequestBoardConfig {
 

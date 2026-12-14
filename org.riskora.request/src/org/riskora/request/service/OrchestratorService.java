@@ -8,13 +8,12 @@ import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.model.MRequestTransition;
 
 /**
- * Fachada do orquestrador, consumida cross-bundle (padrão singleton do fork,
- * igual {@code EntitlementService.get()}). Resolve, a partir da config
- * declarativa {@code RKR_Request_Transition}, quais "ações de saída" uma
- * solicitação tem — a UI renderiza os botões a partir disto.
+ * Orchestrator facade (singleton), usable from other bundles. Resolves, from the
+ * declarative {@code RKR_Request_Transition} configuration, which outgoing actions a
+ * request has; the UI renders its buttons from this.
  *
- * <p>Sem cache (postura MVP "sempre fresh do banco"): a config muda raramente
- * e o volume é baixo.
+ * <p>No cache (always read from the database): the configuration rarely changes and the
+ * volume is low.
  */
 public class OrchestratorService {
 
@@ -30,21 +29,20 @@ public class OrchestratorService {
         return instance;
     }
 
-    /** WHERE que casa transições aplicáveis à solicitação (tipo+status, com
-     *  NULL = curinga), escopado ao client da solicitação (+ System 0). */
+    /** WHERE matching the transitions applicable to the request (type + status, NULL =
+     *  wildcard), scoped to the request's client (and System). */
     private static final String WHERE_APPLICABLE =
             "IsActive='Y'"
             + " AND AD_Client_ID IN (0, ?)"
             + " AND (R_RequestType_ID IS NULL OR R_RequestType_ID=?)"
             + " AND (R_Status_ID IS NULL OR R_Status_ID=?)";
 
-    /** Mais específico primeiro (status e tipo não-nulos vencem o curinga). */
+    /** Most specific first (non-null status and type win over the wildcard). */
     private static final String ORDER_SPECIFIC =
             "R_Status_ID NULLS LAST, R_RequestType_ID NULLS LAST, SeqNo";
 
     /**
-     * Ações de saída disponíveis para a solicitação, ordenadas (específico
-     * primeiro, depois SeqNo).
+     * Outgoing actions available for the request, most specific first, then by SeqNo.
      */
     public List<MRequestTransition> getAvailableActions(MRequest request, String trxName) {
         return new Query(request.getCtx(), MRequestTransition.Table_Name, WHERE_APPLICABLE, trxName)
@@ -54,8 +52,8 @@ public class OrchestratorService {
     }
 
     /**
-     * Resolve a transição aplicável para (solicitação, código de ação).
-     * Devolve a mais específica; {@code null} se nenhuma casar.
+     * Resolves the applicable transition for (request, action code): the most specific one,
+     * or {@code null} if none matches.
      */
     public MRequestTransition resolveTransition(MRequest request, String actionCode, String trxName) {
         return new Query(request.getCtx(), MRequestTransition.Table_Name,
@@ -67,8 +65,8 @@ public class OrchestratorService {
     }
 
     /**
-     * Efeitos de uma transição (ordenados por SeqNo). A UI inspeciona pra saber
-     * o que a ação exige (roteamento / criar filha / ConfirmPrompt).
+     * Active effects of a transition, ordered by SeqNo. The UI inspects them to know what the
+     * action requires (routing, child creation, ConfirmPrompt).
      */
     public List<MRequestEffect> getEffects(MRequestTransition tr, String trxName) {
         return new Query(tr.getCtx(), MRequestEffect.Table_Name,

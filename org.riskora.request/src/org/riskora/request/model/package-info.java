@@ -1,8 +1,7 @@
 /**
- * Modelos do orquestrador de solicitações (tabelas de config RKR_Request_*).
+ * Models of the request orchestrator (RKR_Request_* configuration tables).
  *
- * O registro operacional é o R_Request nativo; estes modelos cobrem apenas
- * o ruleset declarativo (Transition/Effect/Trigger) e a fila de notificação.
- * Ver o README do bundle para o schema completo.
+ * The operational record is the standard R_Request; these models only cover the
+ * declarative ruleset (transitions and their effects).
  */
 package org.riskora.request.model;

@@ -79,8 +79,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
       return sb.toString();
     }
 
-	/** Set Efeito de Transicao.
-		@param RKR_Request_Effect_ID Efeito ordenado de uma transicao
+	/** Set Transition Effect.
+		@param RKR_Request_Effect_ID Ordered effect of a transition
 	*/
 	public void setRKR_Request_Effect_ID (int RKR_Request_Effect_ID)
 	{
@@ -90,8 +90,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 			set_ValueNoCheck (COLUMNNAME_RKR_Request_Effect_ID, Integer.valueOf(RKR_Request_Effect_ID));
 	}
 
-	/** Get Efeito de Transicao.
-		@return Efeito ordenado de uma transicao
+	/** Get Transition Effect.
+		@return Ordered effect of a transition
 	  */
 	public int getRKR_Request_Effect_ID()
 	{
@@ -132,8 +132,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 		return (String)get_Value(COLUMNNAME_Name);
 	}
 
-	/** Set Transicao de Solicitacao.
-		@param RKR_Request_Transition_ID Transicao pai
+	/** Set Request Transition.
+		@param RKR_Request_Transition_ID Parent transition
 	*/
 	public void setRKR_Request_Transition_ID (int RKR_Request_Transition_ID)
 	{
@@ -143,8 +143,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 			set_Value (COLUMNNAME_RKR_Request_Transition_ID, Integer.valueOf(RKR_Request_Transition_ID));
 	}
 
-	/** Get Transicao de Solicitacao.
-		@return Transicao pai
+	/** Get Request Transition.
+		@return Parent transition
 	  */
 	public int getRKR_Request_Transition_ID()
 	{
@@ -155,7 +155,7 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 	}
 
 	/** Set SeqNo.
-		@param SeqNo Ordem de execucao
+		@param SeqNo Execution order
 	*/
 	public void setSeqNo (int SeqNo)
 	{
@@ -163,7 +163,7 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 	}
 
 	/** Get SeqNo.
-		@return Ordem de execucao
+		@return Execution order
 	  */
 	public int getSeqNo()
 	{
@@ -187,16 +187,16 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 	public static final String RKR_EFFECTTYPE_Validate = "VALIDATE";
 	/** UPDATE_FIELD = UPDATE_FIELD */
 	public static final String RKR_EFFECTTYPE_UpdateField = "UPDATE_FIELD";
-	/** Set Tipo de Efeito.
-		@param RKR_EffectType Tipo do efeito (vocabulario fechado)
+	/** Set Effect Type.
+		@param RKR_EffectType Effect type (closed vocabulary)
 	*/
 	public void setRKR_EffectType (String RKR_EffectType)
 	{
 		set_Value (COLUMNNAME_RKR_EffectType, RKR_EffectType);
 	}
 
-	/** Get Tipo de Efeito.
-		@return Tipo do efeito (vocabulario fechado)
+	/** Get Effect Type.
+		@return Effect type (closed vocabulary)
 	  */
 	public String getRKR_EffectType()
 	{
@@ -209,24 +209,24 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 	public static final String RKR_TARGETSCOPE_Parent = "PARENT";
 	/** CHILD = CHILD */
 	public static final String RKR_TARGETSCOPE_Child = "CHILD";
-	/** Set Escopo do Alvo.
-		@param RKR_TargetScope A qual solicitacao o efeito se aplica
+	/** Set Target Scope.
+		@param RKR_TargetScope Which request the effect applies to
 	*/
 	public void setRKR_TargetScope (String RKR_TargetScope)
 	{
 		set_Value (COLUMNNAME_RKR_TargetScope, RKR_TargetScope);
 	}
 
-	/** Get Escopo do Alvo.
-		@return A qual solicitacao o efeito se aplica
+	/** Get Target Scope.
+		@return Which request the effect applies to
 	  */
 	public String getRKR_TargetScope()
 	{
 		return (String)get_Value(COLUMNNAME_RKR_TargetScope);
 	}
 
-	/** Set Estado.
-		@param R_Status_ID Status alvo (SET_STATUS / status inicial da filha)
+	/** Set Status.
+		@param R_Status_ID Target status (SET_STATUS / initial status of the child)
 	*/
 	public void setR_Status_ID (int R_Status_ID)
 	{
@@ -236,8 +236,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 			set_Value (COLUMNNAME_R_Status_ID, Integer.valueOf(R_Status_ID));
 	}
 
-	/** Get Estado.
-		@return Status alvo (SET_STATUS / status inicial da filha)
+	/** Get Status.
+		@return Target status (SET_STATUS / initial status of the child)
 	  */
 	public int getR_Status_ID()
 	{
@@ -251,24 +251,24 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 	public static final String RKR_ROUTINGMODE_Fixed = "FIXED";
 	/** PROMPT = PROMPT */
 	public static final String RKR_ROUTINGMODE_Prompt = "PROMPT";
-	/** Set Modo de Roteamento.
-		@param RKR_RoutingMode FIXED (alvos abaixo) ou PROMPT (pede em runtime)
+	/** Set Routing Mode.
+		@param RKR_RoutingMode FIXED (targets below) or PROMPT (asked at runtime)
 	*/
 	public void setRKR_RoutingMode (String RKR_RoutingMode)
 	{
 		set_Value (COLUMNNAME_RKR_RoutingMode, RKR_RoutingMode);
 	}
 
-	/** Get Modo de Roteamento.
-		@return FIXED (alvos abaixo) ou PROMPT (pede em runtime)
+	/** Get Routing Mode.
+		@return FIXED (targets below) or PROMPT (asked at runtime)
 	  */
 	public String getRKR_RoutingMode()
 	{
 		return (String)get_Value(COLUMNNAME_RKR_RoutingMode);
 	}
 
-	/** Set Grupo de Solicitacao.
-		@param R_Group_ID Grupo destino (roteamento FIXED)
+	/** Set Group.
+		@param R_Group_ID Target group (FIXED routing)
 	*/
 	public void setR_Group_ID (int R_Group_ID)
 	{
@@ -278,8 +278,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 			set_Value (COLUMNNAME_R_Group_ID, Integer.valueOf(R_Group_ID));
 	}
 
-	/** Get Grupo de Solicitacao.
-		@return Grupo destino (roteamento FIXED)
+	/** Get Group.
+		@return Target group (FIXED routing)
 	  */
 	public int getR_Group_ID()
 	{
@@ -289,8 +289,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 		return ii.intValue();
 	}
 
-	/** Set Categoria de Solicitacao.
-		@param R_Category_ID Categoria/equipe destino (roteamento FIXED)
+	/** Set Category.
+		@param R_Category_ID Target category/team (FIXED routing)
 	*/
 	public void setR_Category_ID (int R_Category_ID)
 	{
@@ -300,8 +300,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 			set_Value (COLUMNNAME_R_Category_ID, Integer.valueOf(R_Category_ID));
 	}
 
-	/** Get Categoria de Solicitacao.
-		@return Categoria/equipe destino (roteamento FIXED)
+	/** Get Category.
+		@return Target category/team (FIXED routing)
 	  */
 	public int getR_Category_ID()
 	{
@@ -311,8 +311,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 		return ii.intValue();
 	}
 
-	/** Set Perfil.
-		@param AD_Role_ID Papel destino (roteamento FIXED)
+	/** Set Role.
+		@param AD_Role_ID Target role (FIXED routing)
 	*/
 	public void setAD_Role_ID (int AD_Role_ID)
 	{
@@ -322,8 +322,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 			set_Value (COLUMNNAME_AD_Role_ID, Integer.valueOf(AD_Role_ID));
 	}
 
-	/** Get Perfil.
-		@return Papel destino (roteamento FIXED)
+	/** Get Role.
+		@return Target role (FIXED routing)
 	  */
 	public int getAD_Role_ID()
 	{
@@ -339,16 +339,16 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 	public static final String RKR_NOTIFYCHANNEL_WhatsApp = "WPP";
 	/** INT = INT */
 	public static final String RKR_NOTIFYCHANNEL_Internal = "INT";
-	/** Set Canal de Notificacao.
-		@param RKR_NotifyChannel Canal (efeito NOTIFY - Fase 3)
+	/** Set Notification Channel.
+		@param RKR_NotifyChannel Channel (NOTIFY effect)
 	*/
 	public void setRKR_NotifyChannel (String RKR_NotifyChannel)
 	{
 		set_Value (COLUMNNAME_RKR_NotifyChannel, RKR_NotifyChannel);
 	}
 
-	/** Get Canal de Notificacao.
-		@return Canal (efeito NOTIFY - Fase 3)
+	/** Get Notification Channel.
+		@return Channel (NOTIFY effect)
 	  */
 	public String getRKR_NotifyChannel()
 	{
@@ -365,24 +365,24 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 	public static final String RKR_NOTIFYRECIPIENT_Creator = "CREATOR";
 	/** PARTNER = PARTNER */
 	public static final String RKR_NOTIFYRECIPIENT_Partner = "PARTNER";
-	/** Set Destinatario.
-		@param RKR_NotifyRecipient Destinatario (efeito NOTIFY - Fase 3)
+	/** Set Recipient.
+		@param RKR_NotifyRecipient Recipient (NOTIFY effect)
 	*/
 	public void setRKR_NotifyRecipient (String RKR_NotifyRecipient)
 	{
 		set_Value (COLUMNNAME_RKR_NotifyRecipient, RKR_NotifyRecipient);
 	}
 
-	/** Get Destinatario.
-		@return Destinatario (efeito NOTIFY - Fase 3)
+	/** Get Recipient.
+		@return Recipient (NOTIFY effect)
 	  */
 	public String getRKR_NotifyRecipient()
 	{
 		return (String)get_Value(COLUMNNAME_RKR_NotifyRecipient);
 	}
 
-	/** Set Texto de E-Mail.
-		@param R_MailText_ID Template de email (NOTIFY - Fase 3)
+	/** Set Mail Template.
+		@param R_MailText_ID E-mail template (NOTIFY)
 	*/
 	public void setR_MailText_ID (int R_MailText_ID)
 	{
@@ -392,8 +392,8 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 			set_Value (COLUMNNAME_R_MailText_ID, Integer.valueOf(R_MailText_ID));
 	}
 
-	/** Get Texto de E-Mail.
-		@return Template de email (NOTIFY - Fase 3)
+	/** Get Mail Template.
+		@return E-mail template (NOTIFY)
 	  */
 	public int getR_MailText_ID()
 	{
@@ -403,96 +403,96 @@ public class X_RKR_Request_Effect extends PO implements I_RKR_Request_Effect, I_
 		return ii.intValue();
 	}
 
-	/** Set Mensagem.
-		@param RKR_Message Template de mensagem com {{var}} (NOTIFY - Fase 3)
+	/** Set Message.
+		@param RKR_Message Message template with {{var}} placeholders (NOTIFY)
 	*/
 	public void setRKR_Message (String RKR_Message)
 	{
 		set_Value (COLUMNNAME_RKR_Message, RKR_Message);
 	}
 
-	/** Get Mensagem.
-		@return Template de mensagem com {{var}} (NOTIFY - Fase 3)
+	/** Get Message.
+		@return Message template with {{var}} placeholders (NOTIFY)
 	  */
 	public String getRKR_Message()
 	{
 		return (String)get_Value(COLUMNNAME_RKR_Message);
 	}
 
-	/** Set Gerador de Documento.
-		@param RKR_DocGeneratorKey Chave do ISatelliteDocGenerator (GENERATE_DOC - Fase 4)
+	/** Set Document Generator.
+		@param RKR_DocGeneratorKey Document generator key (GENERATE_DOC)
 	*/
 	public void setRKR_DocGeneratorKey (String RKR_DocGeneratorKey)
 	{
 		set_Value (COLUMNNAME_RKR_DocGeneratorKey, RKR_DocGeneratorKey);
 	}
 
-	/** Get Gerador de Documento.
-		@return Chave do ISatelliteDocGenerator (GENERATE_DOC - Fase 4)
+	/** Get Document Generator.
+		@return Document generator key (GENERATE_DOC)
 	  */
 	public String getRKR_DocGeneratorKey()
 	{
 		return (String)get_Value(COLUMNNAME_RKR_DocGeneratorKey);
 	}
 
-	/** Set Regra de Validacao.
-		@param RKR_ValidateRule Condicao que deve valer (VALIDATE); aborta a acao se falhar
+	/** Set Validation Rule.
+		@param RKR_ValidateRule Condition that must hold (VALIDATE); aborts the action if it fails
 	*/
 	public void setRKR_ValidateRule (String RKR_ValidateRule)
 	{
 		set_Value (COLUMNNAME_RKR_ValidateRule, RKR_ValidateRule);
 	}
 
-	/** Get Regra de Validacao.
-		@return Condicao que deve valer (VALIDATE); aborta a acao se falhar
+	/** Get Validation Rule.
+		@return Condition that must hold (VALIDATE); aborts the action if it fails
 	  */
 	public String getRKR_ValidateRule()
 	{
 		return (String)get_Value(COLUMNNAME_RKR_ValidateRule);
 	}
 
-	/** Set Mensagem de Validacao.
-		@param RKR_ValidateMessage Mensagem quando VALIDATE falha
+	/** Set Validation Message.
+		@param RKR_ValidateMessage Message shown when VALIDATE fails
 	*/
 	public void setRKR_ValidateMessage (String RKR_ValidateMessage)
 	{
 		set_Value (COLUMNNAME_RKR_ValidateMessage, RKR_ValidateMessage);
 	}
 
-	/** Get Mensagem de Validacao.
-		@return Mensagem quando VALIDATE falha
+	/** Get Validation Message.
+		@return Message shown when VALIDATE fails
 	  */
 	public String getRKR_ValidateMessage()
 	{
 		return (String)get_Value(COLUMNNAME_RKR_ValidateMessage);
 	}
 
-	/** Set Coluna.
-		@param RKR_ColumnName Coluna alvo (UPDATE_FIELD)
+	/** Set Column.
+		@param RKR_ColumnName Target column (UPDATE_FIELD)
 	*/
 	public void setRKR_ColumnName (String RKR_ColumnName)
 	{
 		set_Value (COLUMNNAME_RKR_ColumnName, RKR_ColumnName);
 	}
 
-	/** Get Coluna.
-		@return Coluna alvo (UPDATE_FIELD)
+	/** Get Column.
+		@return Target column (UPDATE_FIELD)
 	  */
 	public String getRKR_ColumnName()
 	{
 		return (String)get_Value(COLUMNNAME_RKR_ColumnName);
 	}
 
-	/** Set Novo Valor.
-		@param RKR_NewValue Novo valor (UPDATE_FIELD)
+	/** Set New Value.
+		@param RKR_NewValue New value (UPDATE_FIELD)
 	*/
 	public void setRKR_NewValue (String RKR_NewValue)
 	{
 		set_Value (COLUMNNAME_RKR_NewValue, RKR_NewValue);
 	}
 
-	/** Get Novo Valor.
-		@return Novo valor (UPDATE_FIELD)
+	/** Get New Value.
+		@return New value (UPDATE_FIELD)
 	  */
 	public String getRKR_NewValue()
 	{

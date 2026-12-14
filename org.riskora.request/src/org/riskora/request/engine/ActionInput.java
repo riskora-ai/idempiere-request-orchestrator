@@ -1,12 +1,12 @@
 package org.riskora.request.engine;
 
 /**
- * Entradas de runtime para executar uma ação no orquestrador.
+ * Runtime input for executing an orchestrator action.
  *
- * Carrega o que não vem da config declarativa: a nota do composer, a resposta
- * de um {@code RKR_ConfirmPrompt} (ex.: motivo do cancelamento) e os alvos de
- * roteamento quando o efeito usa {@code RKR_RoutingMode=PROMPT} (o usuário
- * escolhe unidade/área/responsável destino na hora da ação).
+ * <p>Carries what does not come from the declarative configuration: the user's note,
+ * the answer to a {@code RKR_ConfirmPrompt} (e.g. a cancellation reason) and the routing
+ * targets when an effect uses {@code RKR_RoutingMode=PROMPT} (the user picks the target
+ * organization/group/user when running the action).
  */
 public class ActionInput {
 

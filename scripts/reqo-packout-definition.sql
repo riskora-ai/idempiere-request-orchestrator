@@ -1,19 +1,18 @@
 -- =============================================================================
--- Definição do Pack Out do plugin de solicitações (EntityType REQO) → 2Pack do bundle
--- org.riskora.request (META-INF/2Pack_<versão>.zip, aplicado pelo Incremental2PackActivator).
+-- Pack Out definition of the full plugin dictionary (EntityType REQO), 2Pack_1.0.0 of the
+-- org.riskora.request bundle (META-INF/2Pack_<version>.zip, applied by the bundle activator).
 --
--- NÃO é migration: cria/recria um registro de AD_Package_Exp (client System) numa base de
--- desenvolvimento com o dicionário REQO (o 2Pack é a fonte do dicionário do plugin; mudanças
--- feitas na base de desenvolvimento entram numa versão nova do 2Pack). Depois, na janela
--- "Pack Out" (logado em System / System Administrator), abrir o pacote e "Export Package".
+-- NOT a migration: creates/recreates the AD_Package_Exp record (client System) in a development
+-- database with the REQO dictionary. Then, in the "Pack Out" window (System / System
+-- Administrator), open the package and run "Export Package".
 --
--- Uso: psql -d <db> -v ON_ERROR_STOP=1 -v version=1.0.0 -f scripts/reqo-packout-definition.sql
+-- Usage: psql -d <db> -v ON_ERROR_STOP=1 -v version=1.0.0 -f scripts/reqo-packout-definition.sql
 --
--- Por que não "T" para as tabelas do core: o handler de tabela exporta TODAS as colunas que
--- não são 'D' — em R_Request/R_RequestType viriam junto colunas BrERP e Riskora ('U'). As
--- colunas e campos REQO dessas tabelas vão como "D" (dados) filtrados por EntityType; o
--- export genérico delega AD_Column/AD_Field aos handlers próprios (IsSyncDatabase=Y,
--- elemento/referência e traduções junto).
+-- Why not "T" for core tables: the table handler exports EVERY non-'D' column, so columns of
+-- other entity types on R_Request/R_RequestType would come along. REQO columns and fields of
+-- those tables go as "D" (data) filtered by EntityType; the generic export delegates
+-- AD_Column/AD_Field to their own handlers (IsSyncDatabase=Y, element/reference and
+-- translations included).
 -- =============================================================================
 
 DELETE FROM AD_Package_Exp_Detail WHERE AD_Package_Exp_ID IN
@@ -36,8 +35,8 @@ CREATE TEMP TABLE reqo_det (line int, type varchar, ad_entitytype_id int, ad_tab
 
 -- 10 EntityType
 INSERT INTO reqo_det (line, type, ad_entitytype_id) SELECT 10, 'ET', AD_EntityType_ID FROM AD_EntityType WHERE EntityType='REQO';
--- 11..2x referências REQO (listas/tabelas) — explícitas: o export de AD_Column por "D" não arrasta
--- a definição da referência (ex.: RKR AutoAssign Mode da R_RequestType.RKR_AutoAssignMode)
+-- 11..2x REQO references (lists/tables), explicit: exporting AD_Column as "D" does not bring
+-- the reference definition (e.g. RKR AutoAssign Mode of R_RequestType.RKR_AutoAssignMode)
 INSERT INTO reqo_det (line, type)
 SELECT 10 + row_number() OVER (ORDER BY AD_Reference_ID), 'REF' FROM AD_Reference WHERE EntityType='REQO';
 UPDATE reqo_det d SET ad_table_id = NULL WHERE d.type='REF';
@@ -46,49 +45,49 @@ UPDATE reqo_det d SET ad_reference_id = r.AD_Reference_ID
   FROM (SELECT AD_Reference_ID, 10 + row_number() OVER (ORDER BY AD_Reference_ID) AS line
           FROM AD_Reference WHERE EntityType='REQO') r
  WHERE d.type='REF' AND d.line = r.line;
--- 25 elementos REQO — explícitos: o export de AD_Column por "D" (colunas nas tabelas do core)
--- não arrasta o elemento; num iDempiere limpo a coluna ficaria "Unresolved" (ex.: RKR_FolderUrl)
+-- 25 REQO elements, explicit: exporting AD_Column as "D" (columns on core tables) does not
+-- bring the element; on a plain iDempiere the column would be "Unresolved" (e.g. RKR_FolderUrl)
 INSERT INTO reqo_det (line, type, ad_table_id, sqlstatement)
 SELECT 25, 'D', AD_Table_ID, 'SELECT * FROM AD_Element WHERE EntityType=''REQO'''
   FROM AD_Table WHERE TableName='AD_Element';
--- 30..80 tabelas do plugin (todas as colunas são REQO)
+-- 30..80 plugin tables (all columns are REQO)
 INSERT INTO reqo_det (line, type, ad_table_id)
 SELECT 20 + 10 * row_number() OVER (ORDER BY TableName), 'T', AD_Table_ID FROM AD_Table
  WHERE TableName IN ('RKR_Request_Transition','RKR_Request_Effect','RKR_Request_Trigger',
                      'RKR_RequestTypeCategory','RKR_RequestTypeGroup','RKR_Effect_FieldMap');
--- 90 colunas REQO nas tabelas do core (só elas, sem as BrERP/Riskora vizinhas)
+-- 90 REQO columns on core tables (only those)
 INSERT INTO reqo_det (line, type, ad_table_id, sqlstatement)
 SELECT 90, 'D', AD_Table_ID, 'SELECT * FROM AD_Column WHERE EntityType=''REQO'' AND AD_Table_ID IN '
     || '(SELECT AD_Table_ID FROM AD_Table WHERE TableName IN (''R_Request'',''R_RequestType'',''R_Category'',''R_Group''))'
   FROM AD_Table WHERE TableName='AD_Column';
--- 100..110 janelas do plugin
+-- 100..110 plugin windows
 INSERT INTO reqo_det (line, type, ad_window_id) SELECT 100, 'W', 1502327;  -- Request Routing
 INSERT INTO reqo_det (line, type, ad_window_id) SELECT 110, 'W', 1502328; -- Request Triggers
--- 120 campos REQO nas janelas do core (Request, Request Type, Category, Group)
+-- 120 REQO fields in core windows (Request, Request Type, Category, Group)
 INSERT INTO reqo_det (line, type, ad_table_id, sqlstatement)
 SELECT 120, 'D', AD_Table_ID, 'SELECT * FROM AD_Field WHERE EntityType=''REQO'' AND AD_Tab_ID NOT IN '
     || '(SELECT AD_Tab_ID FROM AD_Tab WHERE AD_Window_ID IN (1502327,1502328))'
   FROM AD_Table WHERE TableName='AD_Field';
 -- 130..140 forms
-INSERT INTO reqo_det (line, type, ad_form_id) SELECT 130, 'X', 1500482; -- Central de Solicitações
-INSERT INTO reqo_det (line, type, ad_form_id) SELECT 140, 'X', 1500489; -- Mapa do Roteamento
+INSERT INTO reqo_det (line, type, ad_form_id) SELECT 130, 'X', 1500482; -- Request Center
+INSERT INTO reqo_det (line, type, ad_form_id) SELECT 140, 'X', 1500489; -- Routing Map
 -- 150..180 menus
 INSERT INTO reqo_det (line, type, ad_menu_id)
 SELECT 140 + 10 * row_number() OVER (ORDER BY AD_Menu_ID), 'M', AD_Menu_ID FROM AD_Menu
  WHERE EntityType='REQO';
--- 180 mensagens do plugin (AD_Message REQO_*, com as traduções)
+-- 180 plugin messages (AD_Message REQO_*, with translations)
 INSERT INTO reqo_det (line, type, ad_table_id, sqlstatement)
 SELECT 180, 'D', AD_Table_ID, 'SELECT * FROM AD_Message WHERE EntityType=''REQO'''
   FROM AD_Table WHERE TableName='AD_Message';
--- 190 SysConfig de sistema
+-- 190 System SysConfig
 
 INSERT INTO reqo_det (line, type, ad_table_id, sqlstatement)
 SELECT 190, 'D', AD_Table_ID, 'SELECT * FROM AD_SysConfig WHERE AD_Client_ID=0 AND EntityType=''REQO'''
   FROM AD_Table WHERE TableName='AD_SysConfig';
 
--- 200.. objetos de banco que o dicionário não descreve (criados por SQL nas migrations do
--- orquestrador): funções de acesso da Central, ledger de leitura RKR_Request_Read e índices de
--- desempenho/chave de negócio. SQM = SQL obrigatório (falha aborta o 2Pack); idempotentes.
+-- 200.. database objects the dictionary does not describe: Request Center access functions,
+-- the RKR_Request_Read ledger and performance/business-key indexes. SQM = mandatory SQL (a
+-- failure aborts the 2Pack); all idempotent.
 ALTER TABLE reqo_det ADD COLUMN IF NOT EXISTS dbtype varchar;
 INSERT INTO reqo_det (line, type, sqlstatement, dbtype) VALUES (200, 'SQM', 'CREATE OR REPLACE FUNCTION rkr_request_is_mine(p_req numeric, p_user numeric, p_role numeric) RETURNS character LANGUAGE sql STABLE AS $f$ SELECT CASE WHEN EXISTS (SELECT 1 FROM R_Request r WHERE r.R_Request_ID = p_req AND ( r.SalesRep_ID = p_user OR r.AD_Role_ID = p_role OR r.CreatedBy = p_user OR COALESCE((SELECT bp.SalesRep_ID FROM C_BPartner bp WHERE bp.C_BPartner_ID = r.C_BPartner_ID), 0) = p_user OR r.AD_Role_ID IN (SELECT ur.AD_Role_ID FROM AD_User_Roles ur WHERE ur.AD_User_ID = p_user) )) THEN ''Y'' ELSE ''N'' END; $f$', 'Postgres');
 INSERT INTO reqo_det (line, type, sqlstatement, dbtype) VALUES (210, 'SQM', 'CREATE OR REPLACE FUNCTION rkr_request_touched_me(p_req numeric, p_user numeric, p_role numeric) RETURNS character LANGUAGE sql STABLE AS $f$ SELECT CASE WHEN EXISTS (SELECT 1 FROM R_RequestAction ra WHERE ra.R_Request_ID = p_req AND ( ra.SalesRep_ID = p_user OR ra.AD_Role_ID = p_role OR ra.AD_Role_ID IN (SELECT ur.AD_Role_ID FROM AD_User_Roles ur WHERE ur.AD_User_ID = p_user) )) THEN ''Y'' ELSE ''N'' END; $f$', 'Postgres');

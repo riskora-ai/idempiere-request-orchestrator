@@ -78,19 +78,19 @@ import org.zkoss.zul.Window;
 import org.zkoss.zul.West;
 
 /**
- * Central de Solicitações — form ZK bespoke pra Todo/help-desk interno do time
- * Riskora sobre o {@code R_Request} nativo.
+ * Request Center: a bespoke ZK form for internal to-do / help-desk work on top of
+ * the standard {@code R_Request}.
  *
- * <p>Master-detail: à esquerda a lista filtrável; à direita o detalhe editável,
- * a timeline de iterações ({@code R_RequestUpdate}) e os anexos — drag-and-drop
- * ({@link Dropupload}) + chips inline clicáveis, tanto na demanda quanto em cada
- * iteração. Persistência 100% via model — RequestProcessor de e-mail, fluxo de
- * status e auditoria seguem funcionando de graça.</p>
+ * <p>Master-detail layout: filterable list on the left; on the right the editable
+ * detail, the timeline of updates ({@code R_RequestUpdate}) and attachments
+ * (drag-and-drop via {@link Dropupload} plus clickable inline chips) for both the
+ * request and each update. All persistence goes through the model, so the e-mail
+ * RequestProcessor, status workflow and auditing keep working unchanged.</p>
  *
- * <p><b>Combobox ZK gotcha</b>: {@code getSelectedItem()} lido depois (no Salvar)
- * fica stale — só confiável dentro do próprio onSelect. Por isso a leitura usa
- * {@code getValue()} (texto, que o ZK sincroniza sempre) revertido pra id via
- * mapas nome→id.</p>
+ * <p><b>ZK Combobox gotcha</b>: {@code getSelectedItem()} read later (e.g. on Save)
+ * can be stale; it is only reliable inside the onSelect handler itself. Reads
+ * therefore use {@code getValue()} (the text, which ZK always syncs) mapped back to
+ * an id through name-to-id maps.</p>
  *
  * @author Murilo / Claude
  */
@@ -99,40 +99,40 @@ public class WRequestForm extends ADForm {
     private static final long serialVersionUID = 1L;
     private static final CLogger log = CLogger.getCLogger(WRequestForm.class);
 
-    /** Fluxo de status (R_StatusCategory) da Central neste tenant — resolvido na abertura
-     *  via {@link RequestQueryService#statusCategoryId()} (SysConfig / padrão do client). */
+    /** Status workflow (R_StatusCategory) for this tenant, resolved on open via
+     *  {@link RequestQueryService#statusCategoryId()} (SysConfig / client default). */
     private int statusCategoryId;
 
-    /** Janela nativa "Request" (201) — alvo do zoom pra cobrir o que o form não expõe. */
+    /** Standard "Request" window (201): zoom target for anything the form does not expose. */
     private static final int REQUEST_WINDOW_ID = 201;
 
-    /** Janela nativa "Lead" (53153, core SFA — filtro IsSalesLead/IsVendorLead). AD_User tem
-     *  a janela padrão "Usuário" (108); quando o vínculo genérico é um lead, o zoom vai pra cá. */
+    /** Standard "Lead" window (53153, core SFA, filtered on IsSalesLead/IsVendorLead). AD_User's
+     *  default window is "User" (108); when the generic link points to a lead, zoom goes here. */
     private static final int LEAD_WINDOW_ID = 53153;
 
-    /** Campos de cabeçalho rastreados no feed de atividade (log vem do R_RequestAction). */
+    /** Header columns tracked in the activity feed (history comes from R_RequestAction). */
     private static final String[] FEED_COLS = {
         "R_Status_ID", "SalesRep_ID", "AD_Role_ID", "R_Group_ID", "Priority",
         "ConfidentialType", "DateNextAction", "StartDate", "DateCompletePlan"
     };
 
-    /** Estilo do grid "Mais detalhes" SEM o display — alternado por setAdvancedExpanded via
-     *  display:none/grid. Pôr display:grid no setStyle + setVisible(false) não esconde: o ZK
-     *  prefixa "display:none;" mas o "display:grid" vem depois na mesma inline e vence. */
+    /** "More details" grid style WITHOUT display; setAdvancedExpanded toggles display:none/grid.
+     *  Putting display:grid in setStyle and calling setVisible(false) does not hide it: ZK
+     *  prepends "display:none;" but the later "display:grid" in the same inline style wins. */
     private static final String ADV_GRID_STYLE =
         "grid-template-columns:1fr 1fr; gap:12px 18px; margin-top:12px; border-top:1px dashed #E2E8F0; padding-top:14px;";
 
-    /** Datas no formato do idioma da sessão (o form é criado por sessão). */
+    /** Dates in the session language format (the form is created per session). */
     private final SimpleDateFormat DF_DATE = DisplayType.getDateFormat(DisplayType.Date, Env.getLanguage(Env.getCtx()));
     private final SimpleDateFormat DF = new SimpleDateFormat(DF_DATE.toPattern() + " HH:mm");
     private static final int MAX_UPLOAD_KB = 102400; // 100 MB
 
     /**
-     * Bridge de drag-and-drop pra ZK CE (que não tem o Dropupload do EE): ao soltar
-     * arquivos no botão de upload, encaminha pro &lt;input type=file&gt; escondido do
-     * ZK (que fica no span.z-upload logo após o botão) e dispara 'change' — o ZK
-     * então faz o upload normal (dispara onUpload no servidor). Aplicado via
-     * setWidgetListener("onBind", ...): roda no cliente quando o widget é montado.
+     * Drag-and-drop bridge for ZK CE (which lacks the EE Dropupload): files dropped on the
+     * upload button are forwarded to ZK's hidden &lt;input type=file&gt; (inside the
+     * span.z-upload right after the button) and a 'change' event is fired, so ZK performs
+     * a regular upload (onUpload on the server). Installed via
+     * setWidgetListener("onBind", ...), so it runs client-side when the widget is bound.
      */
     private static final String DROP_WIRING =
         "var b=this.$n(); if(!b||b._rkWired) return; b._rkWired=1;"
@@ -142,12 +142,12 @@ public class WRequestForm extends ADForm {
       + "b.addEventListener('drop',function(e){e.preventDefault();e.stopPropagation();b.style.outline='';try{inp.files=e.dataTransfer.files;inp.dispatchEvent(new Event('change',{bubbles:true}));}catch(x){}});";
 
     /**
-     * Ctrl+V de imagem + ARRASTAR-E-SOLTAR no container (onBind). Captura imagens do
-     * clipboard E arquivos soltos, e os encaminha pro &lt;input type=file&gt; escondido
-     * do botão Anexar daquele container (ZK sobe via onUpload). O input é resolvido no
-     * MOMENTO do uso (não no bind) — robusto a elementos renderizados lazy / escondidos.
-     * Usado no composer de atualização E no scroll do detalhe (campo Descrição da criação).
-     * Dragover pinta um contorno tracejado = a "área de arraste".
+     * Image paste (Ctrl+V) and drag-and-drop on a container (onBind). Captures clipboard
+     * images and dropped files and forwards them to the hidden &lt;input type=file&gt; of
+     * that container's Attach button (ZK uploads via onUpload). The input is resolved at
+     * use time, not at bind time, so it tolerates lazily rendered or hidden elements.
+     * Used on the update composer and on the detail scroll (Description field on create).
+     * Dragover draws a dashed outline to mark the drop area.
      */
     private static final String PASTE_WIRING =
         "var c=this.$n(); if(!c||c._rkPasteWired) return; c._rkPasteWired=1;"
@@ -168,21 +168,21 @@ public class WRequestForm extends ADForm {
       + "c.addEventListener('drop',function(e){e.preventDefault();e.stopPropagation();c.style.outline='';"
       + "  if(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) _feed(e.dataTransfer.files); });";
 
-    // ---- lookups (carregados 1x) ----
-    private final List<int[]> types = new ArrayList<>();      // [id]
+    // ---- lookups (loaded once) ----
+    private final List<int[]> types = new ArrayList<>();
     private final Map<Integer, String> typeName = new HashMap<>();
-    private final Map<Integer, String> typeColor = new HashMap<>();   // cor do tipo (ContentColor→Header), acento do card
+    private final Map<Integer, String> typeColor = new HashMap<>();   // type color (ContentColor, else HeaderColor), card accent
     private final Map<Integer, String> statusName = new HashMap<>();
-    private final Map<Integer, Boolean> statusIsOpen = new HashMap<>(); // id → IsOpen (indicador "não lido")
-    private final Map<Integer, Boolean> statusIsClosed = new HashMap<>(); // id → IsClosed (coluna de fechamento no kanban)
+    private final Map<Integer, Boolean> statusIsOpen = new HashMap<>(); // id -> IsOpen (unread indicator)
+    private final Map<Integer, Boolean> statusIsClosed = new HashMap<>(); // id -> IsClosed (closing columns in kanban)
     private final Map<Integer, String> userName = new HashMap<>();
-    // reverse maps nome→id (ver gotcha acima)
+    // reverse name -> id maps (see Combobox gotcha in the class javadoc)
     private final Map<String, Integer> typeByName = new HashMap<>();
     private final Map<String, Integer> statusByName = new HashMap<>();
     private final Map<String, Integer> categoryByName = new HashMap<>();
     private final Map<String, Integer> ownerByName = new HashMap<>();
     private final Map<String, String> priorityByLabel = new HashMap<>();
-    // lookups dos campos de estado estendidos
+    // lookups for the extended state fields
     private final Map<Integer, String> roleName = new HashMap<>();
     private final Map<String, Integer> roleByName = new HashMap<>();
     private final Map<Integer, String> groupName = new HashMap<>();
@@ -190,30 +190,30 @@ public class WRequestForm extends ADForm {
     private final Map<String, String> confidentialLabelByValue = new HashMap<>();
     private final Map<String, String> confidentialValueByLabel = new HashMap<>();
 
-    // ---- estado ----
-    private static final int[] ZERO_ACTIVITY = { 0, 0 }; // {iterações, relacionadas} — fallback imutável
-    /** Ícone SVG monocromático "balão de conversa" pra coluna Atividade (emoji não renderiza aqui). */
+    // ---- state ----
+    private static final int[] ZERO_ACTIVITY = { 0, 0 }; // {updates, related}; immutable fallback
+    /** Monochrome SVG "speech bubble" icon for the Activity column (emoji does not render here). */
     private static final String SVG_COMMENT = "<svg viewBox=\"0 0 16 16\" width=\"12\" height=\"12\" fill=\"none\" "
             + "stroke=\"#94A3B8\" stroke-width=\"1.4\" stroke-linejoin=\"round\" style=\"vertical-align:-1px\">"
             + "<path d=\"M2.5 3.3h11v7h-6l-3 2.4v-2.4h-2z\"/></svg>";
-    /** Ícone SVG monocromático "ramo/sub-item" pra relacionadas na coluna Atividade. */
+    /** Monochrome SVG "branch" icon for related requests in the Activity column. */
     private static final String SVG_BRANCH = "<svg viewBox=\"0 0 16 16\" width=\"12\" height=\"12\" fill=\"none\" "
             + "stroke=\"#94A3B8\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" style=\"vertical-align:-1px\">"
             + "<path d=\"M5 2.5v6.5h6\"/><path d=\"M8.5 6.5L11.5 9l-3 2.5\"/></svg>";
-    private int currentRequestId = 0; // 0 = nova demanda
-    /** Anexos da nova nota, retidos em memória até o Adicionar criar o R_RequestUpdate. */
+    private int currentRequestId = 0; // 0 = new request
+    /** Attachments of the new note, held in memory until Add creates the R_RequestUpdate. */
     private final List<Media> pendingNoteMedia = new ArrayList<>();
 
     // ---- UI refs ----
     private Textbox searchInput;
     private Combobox filterStatus;
     private Combobox filterType;
-    private Combobox scopeFilter;     // Minhas / Acompanhando / Todas (Todas só pra admin)
-    private int scopeMode = 0;        // 0=Minhas (is_mine) · 1=Acompanhando (touched_me) · 2=Todas (admin)
-    private boolean currentCanInteract = true; // participante da solicitação aberta (gate do composer)
+    private Combobox scopeFilter;     // Mine / Following / All (All is admin only)
+    private int scopeMode = 0;        // 0=Mine (is_mine), 1=Following (touched_me), 2=All (admin)
+    private boolean currentCanInteract = true; // user participates in the open request (gates the composer)
     private Checkbox showClosedChk;
-    // Lista em cards (substituiu o Listbox-tabela): container rolável + modelo
-    // de apoio (navegador ◀▶) + mapa id→row (highlight/negrito sem Listbox).
+    // Card list: scrollable container + backing model (for the prev/next navigator)
+    // + id -> row map (highlight / bold without a Listbox).
     private Vlayout listContainer;
     private final List<MRequest> listModel = new ArrayList<>();
     private final Map<Integer, Div> rowByRequestId = new HashMap<>();
@@ -244,19 +244,19 @@ public class WRequestForm extends ADForm {
     private Button noteUpload;
     private Div notePendingChips;
     private Button btnSave;
-    // pivot Lista ⇄ Kanban
+    // List / Kanban toggle
     private West westRegion;
-    private Div host;         // container do detalhe + board (reparenteia o detailWrap pro popup do kanban)
+    private Div host;         // holds detail + board (detailWrap is reparented into the kanban popup)
     private Div detailWrap;
     private Div detailScroll;
     private Div kanbanBoard;
-    private Window detailPopup; // quando != null, o detalhe está num popup modal sobre o kanban
+    private Window detailPopup; // when != null, the detail is shown in a modal popup over the kanban
     private Div segLista;
     private Div segKanban;
     private boolean kanbanMode = false;
-    private boolean listCollapsed = false; // esconder a lista no modo form (ganha espaço pro detalhe)
+    private boolean listCollapsed = false; // hide the list in form mode to give the detail more room
     private Div listToggle;
-    // view/edit + anexos da demanda (só na criação)
+    // view/edit + request attachments (create only)
     private boolean editMode = false;
     private final List<Media> pendingReqMedia = new ArrayList<>();
     private Button reqUpload;
@@ -275,7 +275,7 @@ public class WRequestForm extends ADForm {
 
         statusCategoryId = RequestQueryService.statusCategoryId();
         if (statusCategoryId <= 0) {
-            // iDempiere limpo / tenant sem fluxo: não há o que listar — orienta em vez de abrir vazio.
+            // No status workflow configured for this tenant: nothing to list, show guidance instead of an empty form.
             Label msg = new Label(RequestMsg.get("REQO_NoStatusFlowConfigured",
                     RequestBoardConfig.SYSCONFIG_STATUSCATEGORY));
             msg.setStyle("display:block; padding:24px; font-size:14px; color:#475569;");
@@ -288,7 +288,7 @@ public class WRequestForm extends ADForm {
         loadLookups();
         appendChild(buildLayout());
         reloadList();
-        clearDetail(); // começa em modo "nenhuma selecionada"
+        clearDetail(); // start with nothing selected
     }
 
     // =========================================================================
@@ -310,13 +310,13 @@ public class WRequestForm extends ADForm {
             statusIsOpen.put(s.getR_Status_ID(), Boolean.valueOf(s.isOpen()));
             statusIsClosed.put(s.getR_Status_ID(), Boolean.valueOf(s.get_ValueAsBoolean("IsClosed")));
         }
-        // confidencialidade (AD_Reference 340)
+        // confidentiality (AD_Reference 340)
         confidentialLabelByValue.put("A", RequestMsg.get("REQO_ConfidentialPublic"));
         confidentialLabelByValue.put("C", RequestMsg.get("REQO_ConfidentialPartner"));
         confidentialLabelByValue.put("I", RequestMsg.get("REQO_ConfidentialInternal"));
         for (Map.Entry<String, String> e : confidentialLabelByValue.entrySet())
             confidentialValueByLabel.put(e.getValue(), e.getKey());
-        // papéis e grupos (campos de estado estendidos)
+        // roles and groups (extended state fields)
         int clientId = Env.getAD_Client_ID(Env.getCtx());
         for (MRole ro : RequestQueryService.roles(clientId)) {
             roleName.put(ro.getAD_Role_ID(), ro.getName());
@@ -355,9 +355,8 @@ public class WRequestForm extends ADForm {
 
         North north = new North();
         north.setBorder("none");
-        // o .z-north-body do tema tem padding:16px → 32px de folga em volta da toolbar (o
-        // "espaçamento entre a barra e o conteúdo"). Zera só pra ESTE North via sclass escopado.
-        // (o <style> vai DENTRO do bar — North aceita só UM filho; o CSS é scoped por seletor.)
+        // The theme's .z-north-body has padding:16px; zero it only for THIS North via a scoped
+        // sclass. The <style> goes INSIDE the bar because North accepts a single child.
         north.setSclass("rkr-req-north");
         north.appendChild(buildToolbar());
         layout.appendChild(north);
@@ -374,20 +373,20 @@ public class WRequestForm extends ADForm {
 
         Center center = new Center();
         center.setBorder("none");
-        // vflex dá ao host altura em PIXELS (via ZK) — sem isso, height:100% não
-        // resolve e o detailScroll (flex:1 overflow:auto) cresce com o conteúdo em
-        // vez de rolar, empurrando o compositor pra fora da tela.
+        // vflex gives host a PIXEL height (computed by ZK). Without it height:100% does not
+        // resolve and detailScroll (flex:1, overflow:auto) grows with its content instead of
+        // scrolling, pushing the composer off screen.
         host = new Div();
         host.setVflex("1");
         host.setHflex("1");
-        // Lista: coluna flex [conteúdo rolável | compositor fixo no rodapé]
+        // List: flex column [scrollable content | composer pinned at the bottom]
         detailWrap = new Div();
         detailWrap.setStyle("height:100%; max-width:900px; display:flex; flex-direction:column;");
         detailScroll = buildDetailPanel();
         detailWrap.appendChild(detailScroll);
         detailWrap.appendChild(buildComposer());
         host.appendChild(detailWrap);
-        // Kanban: board full-width com scroll próprio
+        // Kanban: full-width board with its own scroll
         kanbanBoard = new Div();
         kanbanBoard.setVisible(false);
         kanbanBoard.setStyle("height:100%; overflow:auto; padding:16px; box-sizing:border-box;");
@@ -397,7 +396,7 @@ public class WRequestForm extends ADForm {
         return layout;
     }
 
-    /** Botão-ícone quadrado da toolbar (Atualizar / Esconder lista): compacto, flex:none. */
+    /** Square icon button for the toolbar (Refresh / Hide list): compact, flex:none. */
     private static final String ICON_BTN =
             "display:inline-flex; align-items:center; justify-content:center; flex:none; "
             + "width:34px; height:34px; border:1px solid #CBD5E1; border-radius:8px; font-size:16px; "
@@ -405,9 +404,8 @@ public class WRequestForm extends ADForm {
 
     private Div buildToolbar() {
         Div bar = new Div();
-        // Mesma barra flutuante (card arredondado HEADER_BLOCK) da Central de Análises —
-        // coerência de topo/espaçamento entre as duas centrais. Uma única linha sempre:
-        // nowrap + overflow-x auto (rola em telas estreitas). Controles flex:none; só o espaçador cresce.
+        // Floating rounded toolbar (HEADER_BLOCK), always a single line: nowrap + overflow-x:auto
+        // (scrolls on narrow screens). Controls are flex:none; only the spacer grows.
         bar.setStyle(RequestUiStyles.HEADER_BLOCK + " flex-wrap:nowrap; gap:8px; overflow-x:auto;");
         Div seg = new Div();
         seg.setStyle("display:inline-flex; flex:none; background:#F1F5F9; border-radius:9px; padding:3px; gap:2px;");
@@ -423,18 +421,18 @@ public class WRequestForm extends ADForm {
         bar.appendChild(listToggle);
         styleListToggle();
 
-        // recarregar a vista atual (lista OU kanban) do banco — útil quando outra sessão mexeu
+        // reload the current view (list OR kanban) from the database, e.g. after changes from another session
         Div refreshBtn = new Div();
         refreshBtn.setStyle(ICON_BTN);
         refreshBtn.setTooltiptext(RequestMsg.get("REQO_RefreshTooltip"));
         refreshBtn.appendChild(new Label("↻"));
         refreshBtn.addEventListener(Events.ON_CLICK, e -> {
             refreshCurrentView();
-            if (currentRequestId > 0) onSelectRequest(currentRequestId); // detalhe também
+            if (currentRequestId > 0) onSelectRequest(currentRequestId); // detail too
         });
         bar.appendChild(refreshBtn);
 
-        // filtros compartilhados (valem pra Lista E Kanban)
+        // shared filters (apply to both List and Kanban)
         searchInput = new Textbox();
         searchInput.setPlaceholder(RequestMsg.get("REQO_SearchPlaceholder"));
         searchInput.setStyle("width:150px; flex:none; padding:6px 10px; border:1px solid #CBD5E1; border-radius:8px;");
@@ -458,14 +456,14 @@ public class WRequestForm extends ADForm {
         filterType.addEventListener(Events.ON_SELECT, e -> refreshCurrentView());
         bar.appendChild(filterType);
 
-        // escopo: "Minhas" (participante atual) e "Acompanhando" (toquei no histórico) pra todos;
-        // "Todas" (vê tudo) só pra admin interno. Combo sempre visível (antes só admin tinha).
+        // scope: "Mine" (current participant) and "Following" (I appear in the history) for everyone;
+        // "All" (sees everything) for internal admins only.
         boolean scopeAdmin = RequestAccessService.get().isAdmin(Env.getCtx());
         scopeFilter = new Combobox();
         scopeFilter.setStyle("width:130px; flex:none;");
-        scopeFilter.appendItem(RequestMsg.get("REQO_ScopeMine"));       // index 0 → rkr_request_is_mine
-        scopeFilter.appendItem(RequestMsg.get("REQO_ScopeFollowing")); // index 1 → rkr_request_touched_me
-        if (scopeAdmin) scopeFilter.appendItem(RequestMsg.get("REQO_ScopeAll")); // index 2 → sem filtro de escopo
+        scopeFilter.appendItem(RequestMsg.get("REQO_ScopeMine"));       // index 0 -> rkr_request_is_mine
+        scopeFilter.appendItem(RequestMsg.get("REQO_ScopeFollowing")); // index 1 -> rkr_request_touched_me
+        if (scopeAdmin) scopeFilter.appendItem(RequestMsg.get("REQO_ScopeAll")); // index 2 -> no scope filter
         scopeFilter.setSelectedIndex(0);
         scopeFilter.addEventListener(Events.ON_SELECT, e -> {
             scopeMode = scopeFilter.getSelectedIndex();
@@ -482,13 +480,13 @@ public class WRequestForm extends ADForm {
         Div sp = new Div(); sp.setStyle("flex:1 1 auto; min-width:8px;"); bar.appendChild(sp);
         Button nova = new Button(RequestMsg.get("REQO_NewButton"));
         nova.setTooltiptext(RequestMsg.get("REQO_NewRequestTooltip"));
-        // "+ Nova" da FONTE ÚNICA compartilhada com a Central de Análises (mesmo estilo nas duas).
+        // "+ New" uses the shared toolbar action style.
         nova.setStyle(RequestUiStyles.TOPBAR_ACTION_SECONDARY
                 + " flex:none; white-space:nowrap;");
         nova.addEventListener(Events.ON_CLICK, e -> { setView(false); onNew(); });
         bar.appendChild(nova);
-        // Mantém o padding:16px do .z-north-body do tema (folga barra↔conteúdo) — a barra é um
-        // card flutuante (HEADER_BLOCK), igual à Central de Análises. Sem zerar como antes.
+        // Keeps the theme's .z-north-body padding:16px (gap between bar and content): the bar
+        // is a floating card (HEADER_BLOCK).
         styleToggle();
         return bar;
     }
@@ -497,8 +495,8 @@ public class WRequestForm extends ADForm {
         if (kanbanMode) renderKanban(); else reloadList();
     }
 
-    /** Navegação interna do detalhe (relacionadas/breadcrumb/nav/banner): no popup do kanban só
-     *  re-renderiza o detalhe no próprio popup; na lista, mostra a lista e seleciona a linha. */
+    /** Internal navigation from the detail (related/breadcrumb/navigator/banner): in the kanban
+     *  popup it re-renders the detail inside the popup; in the list it shows the list and selects the row. */
     private void navigateTo(int id) {
         if (detailPopup != null) { onSelectRequest(id); return; }
         setView(false);
@@ -506,8 +504,8 @@ public class WRequestForm extends ADForm {
         onSelectRequest(id);
     }
 
-    /** Abre o detalhe num POPUP modal reaproveitando o detailWrap (clique num card do kanban).
-     *  Ao fechar devolve o detailWrap pro pane e atualiza o board. */
+    /** Opens the detail in a modal POPUP reusing detailWrap (click on a kanban card).
+     *  On close, detailWrap is returned to the pane and the board is refreshed. */
     private void openDetailPopup(int id) {
         if (detailWrap == null || detailPopup != null) { onSelectRequest(id); return; }
         Window dlg = new Window();
@@ -520,8 +518,8 @@ public class WRequestForm extends ADForm {
         dlg.setSizable(true);
         dlg.setContentStyle("padding:0; background:#FFFFFF;");
         detailWrap.setVisible(true);
-        // altura DEFINIDA em vh (não %/flex): sem isso o detailScroll (flex:1 overflow:auto) não
-        // ganha altura limitada dentro do modal → não rola internamente → a barra sticky não gruda.
+        // Height must be DEFINED in vh (not %/flex): otherwise detailScroll (flex:1, overflow:auto)
+        // gets no bounded height inside the modal, does not scroll internally and the sticky bar does not stick.
         detailWrap.setStyle("height:calc(86vh - 46px); max-width:none; display:flex; flex-direction:column;");
         dlg.appendChild(detailWrap);
         dlg.addEventListener(Events.ON_CLOSE, e -> restoreDetailFromPopup());
@@ -530,19 +528,19 @@ public class WRequestForm extends ADForm {
         dlg.doModal();
     }
 
-    /** Devolve o detailWrap do popup pro pane e restaura o modo kanban (board atualizado). */
+    /** Moves detailWrap from the popup back to the pane and restores kanban mode (board refreshed). */
     private void restoreDetailFromPopup() {
         Window p = detailPopup;
         detailPopup = null;
         if (detailWrap != null && host != null)
-            host.insertBefore(detailWrap, kanbanBoard); // volta pro pane, antes do board
+            host.insertBefore(detailWrap, kanbanBoard); // back into the pane, before the board
         if (p != null) p.detach();
-        setView(true); // kanbanMode + west escondida + detailWrap display:none + board + renderKanban
+        setView(true); // kanbanMode + west hidden + detailWrap display:none + board + renderKanban
     }
 
     private void appendFilters(StringBuilder where, List<Object> params) {
-        // escopo: 0=Minhas (is_mine) · 1=Acompanhando (touched_me) · 2=Todas (admin, sem filtro).
-        // Mesmas funções SQL que alimentam a aba nativa e o badge (nome é literal controlado).
+        // scope: 0=Mine (is_mine), 1=Following (touched_me), 2=All (admin, no filter).
+        // Same SQL functions that back the standard tab and the badge (the name is a controlled literal).
         if (scopeMode == 0 || scopeMode == 1) {
             String fn = scopeMode == 1 ? "rkr_request_touched_me" : "rkr_request_is_mine";
             where.append(" AND ").append(fn).append("(R_Request.R_Request_ID, ?, ?)='Y'");
@@ -553,7 +551,7 @@ public class WRequestForm extends ADForm {
         if (fSt > 0) {
             where.append(" AND R_Status_ID=?"); params.add(Integer.valueOf(fSt));
         } else if (showClosedChk == null || !showClosedChk.isChecked()) {
-            // Esconde encerradas (IsClosed='Y') por padrão — salvo filtro de status explícito.
+            // Hide closed requests (IsClosed='Y') by default, unless a status filter is set explicitly.
             where.append(" AND R_Status_ID NOT IN (SELECT R_Status_ID FROM R_Status WHERE IsClosed='Y')");
         }
         int fTy = typeByName.getOrDefault(valOf(filterType), 0);
@@ -570,22 +568,22 @@ public class WRequestForm extends ADForm {
         kanbanMode = kanban;
         updateWestVisibility();
         if (kanbanBoard != null) kanbanBoard.setVisible(kanban);
-        // Esconder o detailWrap via display:none (não setVisible): após o popup reparentear o
-        // detailWrap, o setVisible(false) não vence o "display:flex" da string. Em modo Lista o
-        // applyDetailWidth reescreve o style com display:flex (mostra).
+        // Hide detailWrap via display:none (not setVisible): after the popup reparents detailWrap,
+        // setVisible(false) does not beat the "display:flex" in the style string. In List mode
+        // applyDetailWidth rewrites the style with display:flex (shown).
         if (detailWrap != null && kanban) detailWrap.setStyle("display:none;");
         styleToggle();
         styleListToggle();
-        applyDetailWidth(); // em Lista seta height/max-width/display:flex; em kanban early-return
+        applyDetailWidth(); // List: sets height/max-width/display:flex; kanban: returns early
         if (kanban) renderKanban();
     }
 
-    /** West visível só em modo Lista E com a lista não-colapsada. */
+    /** West is visible only in List mode with the list not collapsed. */
     private void updateWestVisibility() {
         if (westRegion != null) westRegion.setVisible(!kanbanMode && !listCollapsed);
     }
 
-    /** Mostra/esconde a lista no modo form — detalhe ganha o espaço. */
+    /** Shows/hides the list in form mode; the detail takes the freed space. */
     private void toggleList() {
         listCollapsed = !listCollapsed;
         updateWestVisibility();
@@ -593,7 +591,7 @@ public class WRequestForm extends ADForm {
         applyDetailWidth();
     }
 
-    /** Rótulo/visibilidade do botão de esconder a lista (só no modo Lista). */
+    /** Label/visibility of the hide-list button (List mode only). */
     private void styleListToggle() {
         if (listToggle == null) return;
         listToggle.setVisible(!kanbanMode);
@@ -603,12 +601,12 @@ public class WRequestForm extends ADForm {
                 : RequestMsg.get("REQO_HideListTooltip"));
     }
 
-    /** Centra o detalhe (equilibra o espaço) quando a lista está escondida. */
+    /** Centers the detail when the list is hidden. */
     private void applyDetailWidth() {
         if (detailWrap == null) return;
-        // Em modo kanban o detailWrap fica escondido (setVisible(false) em setView). NÃO re-setar
-        // o style aqui — o "display:flex" sobrescreveria o display:none e o detailWrap voltaria,
-        // espremendo o kanbanBoard pra altura 0 (bug: kanban não aparecia).
+        // In kanban mode detailWrap is hidden (setVisible(false) in setView). Do NOT reset the
+        // style here: "display:flex" would override display:none, bring detailWrap back and
+        // squeeze kanbanBoard to zero height.
         if (kanbanMode) return;
         String m = listCollapsed ? "margin:0 auto;" : "margin:0;";
         detailWrap.setStyle("height:100%; max-width:900px; " + m + " display:flex; flex-direction:column;");
@@ -631,7 +629,7 @@ public class WRequestForm extends ADForm {
     }
 
     // =========================================================================
-    // Kanban (colunas por status, drag-and-drop = muda status)
+    // Kanban (one column per status; drag-and-drop changes the status)
     // =========================================================================
     private void renderKanban() {
         if (kanbanBoard == null) return;
@@ -649,8 +647,8 @@ public class WRequestForm extends ADForm {
         Map<Integer, List<MRequest>> byStatus = new HashMap<>();
         for (MRequest r : all) byStatus.computeIfAbsent(r.getR_Status_ID(), k -> new ArrayList<>()).add(r);
 
-        // "Mostrar encerradas" off (e sem filtro de status explícito) → esconde as colunas de
-        // status de fechamento; as demais redistribuem o espaço (flex:1 1 0).
+        // "Show closed" off (and no explicit status filter) hides the closing-status columns;
+        // the remaining ones share the space (flex:1 1 0).
         int fSt = statusByName.getOrDefault(valOf(filterStatus), 0);
         boolean hideClosed = fSt <= 0 && (showClosedChk == null || !showClosedChk.isChecked());
 
@@ -696,9 +694,9 @@ public class WRequestForm extends ADForm {
         card.setStyle("background:#FFFFFF; border:1px solid #E2E8F0; border-top:3px solid " + tc + "; "
                 + "border-radius:10px; padding:10px 12px; box-shadow:0 1px 3px rgba(15,23,42,.08); cursor:grab;");
         final int cid = r.getR_Request_ID();
-        card.addEventListener(Events.ON_CLICK, e -> openDetailPopup(cid)); // kanban: detalhe em popup modal
+        card.addEventListener(Events.ON_CLICK, e -> openDetailPopup(cid)); // kanban: detail in a modal popup
 
-        // card configurável por tipo/categoria/grupo (FreeMarker); senão, card padrão
+        // card template configurable per type/category/group (FreeMarker); otherwise the default card
         String tpl = resolveCardTemplate(r);
         if (!Util.isEmpty(tpl, true)) {
             String html = renderCardTemplate(r, tpl, tc);
@@ -708,14 +706,14 @@ public class WRequestForm extends ADForm {
         return card;
     }
 
-    /** Conteúdo padrão do card (quando não há template FreeMarker configurado). */
+    /** Default card content (when no FreeMarker template is configured). */
     private void buildDefaultCardContent(Div card, MRequest r, String tc) {
-        // eyebrow: TIPO · #nº (na cor do tipo)
+        // eyebrow: TYPE · #no. (in the type color)
         Label eye = new Label(typeName.getOrDefault(r.getR_RequestType_ID(), "").toUpperCase() + "  ·  #" + r.getDocumentNo());
         eye.setStyle("display:block; font-size:10px; font-weight:800; color:" + tc + "; letter-spacing:.4px; margin-bottom:4px;");
         card.appendChild(eye);
 
-        // título + resumo curto
+        // title + short summary
         String sum = nz(r.getSummary(), "");
         String title = r.get_ValueAsString("Title");
         if (!Util.isEmpty(title, true)) {
@@ -733,7 +731,7 @@ public class WRequestForm extends ADForm {
             card.appendChild(head);
         }
 
-        // chips: (• não-lido discreto) · prioridade · prazo (vermelho se atrasado) · subdemandas
+        // chips: (subtle unread dot) · priority · due date (red when overdue) · sub-requests
         Div tags = new Div();
         tags.setStyle("display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-top:8px;");
         int novas = unreadUpdateCount(r.getR_Request_ID(), Env.getAD_User_ID(Env.getCtx()));
@@ -750,7 +748,7 @@ public class WRequestForm extends ADForm {
         if (kids > 0) tags.appendChild(pill("⑂ " + kids, "#F1F5F9", "#E2E8F0", "#64748B"));
         card.appendChild(tags);
 
-        // rodapé: responsável (avatar + nome)
+        // footer: assignee (avatar + name)
         int ownerId = r.getSalesRep_ID();
         if (ownerId > 0) {
             Div foot = new Div();
@@ -764,12 +762,12 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Template de card por escopo (cascata grupo → categoria → tipo; null = usa o card padrão). */
+    /** Card template for the scope (cascade group, category, type; null = default card). */
     private String resolveCardTemplate(MRequest r) {
         return RequestQueryService.cardTemplate(r.getR_Group_ID(), r.getR_Category_ID(), r.getR_RequestType_ID());
     }
 
-    /** Renderiza o template FreeMarker com o modelo do card; null se falhar (→ card padrão). */
+    /** Renders the FreeMarker template with the card model; null on failure (falls back to the default card). */
     private String renderCardTemplate(MRequest r, String tpl, String tc) {
         try {
             Map<String, Object> m = new HashMap<>();
@@ -789,12 +787,12 @@ public class WRequestForm extends ADForm {
             m.put("prazo", na != null ? DF_DATE.format(na) : "");
             m.put("atrasado", isOverdue(na));
             int rel = childCount(r.getR_Request_ID());
-            m.put("relacionadas", rel);                                              // total de relacionadas
-            m.put("relacionadasPendentes", openChildCount(r.getR_Request_ID()));     // relacionadas ainda abertas (regra do card "pendente")
-            m.put("numeroAnexos", attachmentCount(MRequest.Table_ID, r.getR_Request_ID())); // nº de anexos (peso/visual decidido no template)
-            m.put("iteracoes", RequestQueryService.iterationCount(r.getR_Request_ID())); // total de iterações
-            m.put("novas", unreadUpdateCount(r.getR_Request_ID(), Env.getAD_User_ID(Env.getCtx())));  // iterações não-vistas pelo usuário (caixa de e-mail)
-            m.put("subdemandas", rel);                                               // alias deprecado (compat c/ templates antigos)
+            m.put("relacionadas", rel);                                              // total related requests
+            m.put("relacionadasPendentes", openChildCount(r.getR_Request_ID()));     // related requests still open (drives the "pending" card rule)
+            m.put("numeroAnexos", attachmentCount(MRequest.Table_ID, r.getR_Request_ID())); // attachment count (weight/visuals decided by the template)
+            m.put("iteracoes", RequestQueryService.iterationCount(r.getR_Request_ID())); // total updates
+            m.put("novas", unreadUpdateCount(r.getR_Request_ID(), Env.getAD_User_ID(Env.getCtx())));  // updates not yet seen by the user (inbox-style)
+            m.put("subdemandas", rel);                                               // deprecated alias, kept for older templates
             return CardTemplateRenderer.render(tpl, m);
         } catch (Exception ex) {
             log.warning("Card template rendering failed (#" + r.getDocumentNo() + "): " + ex.getMessage());
@@ -802,24 +800,24 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Cor do tipo (ContentColor→HeaderColor) pro acento do card; cinza se não configurada. */
+    /** Type color (ContentColor, else HeaderColor) for the card accent; gray if not set. */
     private String typeColorOf(int typeId) {
         return typeColor.getOrDefault(typeId, "#CBD5E1");
     }
 
-    /** Contagem de relacionadas (filhas) — query leve pro badge do card. */
+    /** Number of related (child) requests: lightweight query for the card badge. */
     private int childCount(int reqId) {
         return RequestQueryService.childCount(reqId);
     }
 
-    /** Contagem de relacionadas (filhas) em status ainda ABERTO — pro card (regra "pendente/cinza enquanto houver filha aberta"). */
+    /** Number of related (child) requests still in an OPEN status (card stays "pending" while any child is open). */
     private int openChildCount(int reqId) {
         return RequestQueryService.openChildCount(reqId);
     }
 
-    /** Iterações não-vistas pelo usuário (Created > z_LastReadDate do ledger, ou todas se nunca abriu) —
-     *  pro card do kanban (per-card, como {@link #childCount}/{@link #attachmentCount}). Mesma semântica
-     *  do badge "novas" da lista; sai do MESMO timestamp do ledger, sem tabela por-update. */
+    /** Updates not yet seen by the user (Created &gt; z_LastReadDate in the read ledger, or all if never opened),
+     *  for the kanban card (per card, like {@link #childCount}/{@link #attachmentCount}). Same semantics
+     *  as the list's "new" badge; derived from the same ledger timestamp, no per-update table. */
     private int unreadUpdateCount(int reqId, int userId) {
         return RequestQueryService.unreadUpdateCount(reqId, userId);
     }
@@ -838,7 +836,7 @@ public class WRequestForm extends ADForm {
     }
 
 
-    /** Tira o negrito de "não-lida" da linha da lista imediatamente (otimista; o ledger já foi gravado). */
+    /** Removes the unread bold from the list row immediately (optimistic; the ledger is already written). */
     private void clearRowBold(int id) {
         Div row = rowByRequestId.get(Integer.valueOf(id));
         if (row == null) return;
@@ -851,28 +849,28 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Escape mínimo de HTML pra fragmentos renderizados via Html (meta da lista). */
+    /** Minimal HTML escaping for fragments rendered via Html (list meta). */
     private String escapeHtml(String s) {
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
-    /** Marca a solicitação como lida pelo usuário atual (upsert no ledger RKR_Request_Read). */
+    /** Marks the request as read by the current user (upsert into the RKR_Request_Read ledger). */
     private void markRead(int reqId) {
         RequestQueryService.markRead(reqId, Env.getAD_User_ID(Env.getCtx()));
     }
 
-    /** Dentre os IDs dados, quais NÃO foram lidos pelo usuário. Uma query só (delegada ao serviço). */
+    /** Which of the given IDs the user has NOT read. Single query (delegated to the service). */
     private Set<Integer> unreadIds(List<Integer> ids, int userId) {
         return RequestQueryService.unreadIds(ids, userId);
     }
 
-    /** Contagens em lote pra lista: iterações + relacionadas por solicitação (delegado ao serviço). */
+    /** Batch counts for the list: updates + related requests per request (delegated to the service). */
     private Map<Integer, int[]> activityCounts(List<Integer> ids) {
         return RequestQueryService.activityCounts(ids);
     }
 
-    /** Fragmento HTML "ícone nº" (cinza) pra atividade (iterações/relacionadas). */
+    /** HTML fragment "icon count" (gray) for activity (updates/related). */
     private String activityStat(String svg, int n, String tip) {
         return "<span title=\"" + tip + "\" style=\"display:inline-flex;align-items:center;gap:3px;"
                 + "color:#64748B;font-size:11px;font-weight:600;\">" + svg + n + "</span>";
@@ -887,7 +885,7 @@ public class WRequestForm extends ADForm {
         return pill(priorityLabelOf(prio), bg, bd, fg);
     }
 
-    /** Pílula de "próxima ação" — vermelha quando a data já passou. */
+    /** "Next action" pill: red when the date has passed. */
     private Label nextActionPill(Timestamp ts) {
         boolean overdue = isOverdue(ts);
         String bg = overdue ? "#FEE2E2" : "#ECFDF5";
@@ -896,7 +894,7 @@ public class WRequestForm extends ADForm {
         return pill(DF_DATE.format(ts), bg, bd, fg);
     }
 
-    /** True se a data (só o dia) é anterior a hoje. */
+    /** True if the date (day only) is before today. */
     private boolean isOverdue(Timestamp ts) {
         if (ts == null) return false;
         java.util.Calendar c = java.util.Calendar.getInstance();
@@ -907,21 +905,21 @@ public class WRequestForm extends ADForm {
         return ts.getTime() < c.getTimeInMillis();
     }
 
-    /** Cor da barra lateral de prioridade na linha da lista (R_Request.Priority). */
+    /** Color of the priority side bar on the list row (R_Request.Priority). */
     private String priorityColor(String prio) {
-        if (X_R_Request.PRIORITY_Urgent.equals(prio)) return "#DC2626";   // vermelho
-        if (X_R_Request.PRIORITY_High.equals(prio)) return "#EA580C";     // laranja
-        if (X_R_Request.PRIORITY_Low.equals(prio)) return "#94A3B8";      // cinza
-        if (X_R_Request.PRIORITY_Minor.equals(prio)) return "#CBD5E1";    // cinza claro
-        return "#F59E0B";                                                 // âmbar (Média/default)
+        if (X_R_Request.PRIORITY_Urgent.equals(prio)) return "#DC2626";   // red
+        if (X_R_Request.PRIORITY_High.equals(prio)) return "#EA580C";     // orange
+        if (X_R_Request.PRIORITY_Low.equals(prio)) return "#94A3B8";      // gray
+        if (X_R_Request.PRIORITY_Minor.equals(prio)) return "#CBD5E1";    // light gray
+        return "#F59E0B";                                                 // amber (Medium/default)
     }
 
-    /** Paleta dos status sem cor própria, pela posição na categoria. */
+    /** Palette for statuses without their own color, by position in the category. */
     private static final String[] STATUS_PALETTE = { "#2563EB", "#D97706", "#7C3AED", "#EA580C", "#0E7490", "#DB2777", "#65A30D" };
 
     /**
-     * Cor do status: R_Status.RKR_Color; senão a do fluxo padrão pelo Value; senão cinza no
-     * status padrão, verde no fechado e a paleta pela posição nos demais.
+     * Status color: R_Status.RKR_Color; otherwise the default workflow color for its Value;
+     * otherwise gray for the default status, green for closed and the palette by position.
      */
     private String statusColor(MStatus s) {
         if (s.get_ColumnIndex(RequestBoardConfig.COLUMNNAME_RKR_Color) >= 0) {
@@ -965,8 +963,8 @@ public class WRequestForm extends ADForm {
         panel.setSpacing("0");
         panel.setStyle("height:100%;");
 
-        // Lista em cards clicáveis (não mais Listbox-tabela): borda-esquerda =
-        // prioridade, pill = status, título ellipsado, meta (tipo + atividade).
+        // Clickable card list: left border = priority, pill = status, ellipsized title,
+        // meta (type + activity).
         listContainer = new Vlayout();
         listContainer.setVflex("1");
         listContainer.setSpacing("0");
@@ -977,17 +975,17 @@ public class WRequestForm extends ADForm {
 
     private Div buildDetailPanel() {
         Div scroll = new Div();
-        // scroll ÚNICO natural: resumo + detalhes + ações + iterações fluem juntos; composer fixo.
+        // single natural scroll: summary + details + actions + updates flow together; composer is fixed.
         scroll.setStyle("padding:14px 24px 10px 24px; box-sizing:border-box; flex:1; overflow:auto;");
-        // Ctrl+V / arrastar no form da criação/edição → anexa na solicitação (acha o input do reqUpload)
+        // Ctrl+V / drop on the create/edit form attaches to the request (finds the reqUpload input)
         scroll.setWidgetListener("onBind", PASTE_WIRING);
 
-        // ==== VIEW (resumo tipo "início da conversa") — populado em renderSummaryView ====
+        // ==== VIEW (conversation-start style summary), populated in renderSummaryView ====
         summaryView = new Div();
         summaryView.setVisible(false);
         scroll.appendChild(summaryView);
 
-        // ==== FORM (criar/editar) ====
+        // ==== FORM (create/edit) ====
         formPanel = new Div();
         detailNo = new Label(RequestMsg.get("REQO_NewRequest"));
         detailNo.setStyle("display:block; font-size:13px; font-weight:700; color:#64748B; letter-spacing:.5px;");
@@ -1013,13 +1011,13 @@ public class WRequestForm extends ADForm {
         categoryCombo = fieldCombo(grid, Msg.getElement(Env.getCtx(), "R_Category_ID"));
         statusCombo = fieldCombo(grid, Msg.getElement(Env.getCtx(), "R_Status_ID"));
         priorityCombo = fieldCombo(grid, Msg.getElement(Env.getCtx(), "Priority"));
-        ownerCombo = fieldCombo(grid, RequestMsg.get("REQO_Responsible"), true); // ocupa a linha inteira (era meia, desperdiçava)
+        ownerCombo = fieldCombo(grid, RequestMsg.get("REQO_Responsible"), true); // spans the full row
         formPanel.appendChild(grid);
 
         for (int[] t : types) typeCombo.appendItem(typeName.get(t[0]));
         for (MRequestCategory c : categories()) categoryCombo.appendItem(c.getName());
         for (MStatus s : statuses()) statusCombo.appendItem(s.getName());
-        // rótulos da lista nativa de prioridade (AD_Reference 154), já traduzidos pelo core
+        // labels from the standard priority list (AD_Reference 154), already translated by core
         for (String p : new String[]{ X_R_Request.PRIORITY_Urgent, X_R_Request.PRIORITY_High,
                 X_R_Request.PRIORITY_Medium, X_R_Request.PRIORITY_Low, X_R_Request.PRIORITY_Minor }) {
             String lbl = MRefList.getListName(Env.getCtx(), X_R_Request.PRIORITY_AD_Reference_ID, p);
@@ -1029,9 +1027,9 @@ public class WRequestForm extends ADForm {
 
         formPanel.appendChild(buildAdvancedSection());
 
-        // Cascata da taxonomia (Tipo → Categoria → Grupo) via RequestTaxonomyResolver.
-        // Seleção programática (clearDetail/onSelectRequest) não dispara ON_SELECT → esses
-        // caminhos chamam rebuild*Combo direto.
+        // Taxonomy cascade (Type -> Category -> Group) via RequestTaxonomyResolver.
+        // Programmatic selection (clearDetail/onSelectRequest) does not fire ON_SELECT, so those
+        // paths call rebuild*Combo directly.
         typeCombo.addEventListener(Events.ON_SELECT, e -> onTypeChanged());
         categoryCombo.addEventListener(Events.ON_SELECT, e -> onCategoryChanged());
 
@@ -1051,7 +1049,7 @@ public class WRequestForm extends ADForm {
         formPanel.appendChild(actions);
         scroll.appendChild(formPanel);
 
-        // ---- Anexos (só anexa à demanda na criação; depois vai pra iteração) ----
+        // ---- Attachments (attached to the request only on create; afterwards they go to an update) ----
         attachSection = new Div();
         attachSection.setStyle("margin-top:16px; border-top:1px solid #E2E8F0; padding-top:12px;");
         Label axLbl = new Label(RequestMsg.get("REQO_Attachments"));
@@ -1070,7 +1068,7 @@ public class WRequestForm extends ADForm {
         attachSection.appendChild(reqAttachChips);
         scroll.appendChild(attachSection);
 
-        // ---- Iterações (no mesmo scroll, após as ações) ----
+        // ---- Updates (same scroll, after the actions) ----
         Label itLbl = new Label(RequestMsg.get("REQO_Interactions"));
         itLbl.setStyle("display:block; margin-top:16px; font-size:13px; font-weight:700; color:#0F172A; "
                 + "border-top:1px solid #E2E8F0; padding-top:12px;");
@@ -1084,13 +1082,13 @@ public class WRequestForm extends ADForm {
         return scroll;
     }
 
-    /** "Conversar": compositor de ATUALIZAÇÃO (R_RequestUpdate), fixo no rodapé.
-     *  Append-only, NÃO muda estado (isso é das AÇÕES). Textarea multiline destacado. */
+    /** "Conversation": composer for UPDATES (R_RequestUpdate), pinned at the bottom.
+     *  Append-only; it does NOT change state (that is what ACTIONS do). */
     private Div buildComposer() {
         Div composer = new Div();
         noteComposer = composer;
         composer.setStyle("flex:none; background:#FFFFFF; border-top:1px solid #E2E8F0; padding:9px 24px 10px 24px;");
-        composer.setWidgetListener("onBind", PASTE_WIRING); // Ctrl+V de imagem → anexo da atualização
+        composer.setWidgetListener("onBind", PASTE_WIRING); // Ctrl+V image -> update attachment
         Label hd = new Label(RequestMsg.get("REQO_UpdatesHeader"));
         hd.setStyle("display:block; font-size:11px; font-weight:800; color:#94A3B8; letter-spacing:1px; margin-bottom:5px;");
         composer.appendChild(hd);
@@ -1131,12 +1129,12 @@ public class WRequestForm extends ADForm {
         return composer;
     }
 
-    /** Cria um bloco rótulo+combo dentro da grade e devolve o combo. */
+    /** Creates a label+combo block in the grid and returns the combo. */
     private Combobox fieldCombo(Div grid, String label) {
         return fieldCombo(grid, label, false);
     }
 
-    /** {@code full=true} faz a célula ocupar as 2 colunas do grid (evita meia-linha vazia). */
+    /** {@code full=true} makes the cell span both grid columns (avoids an empty half row). */
     private Combobox fieldCombo(Div grid, String label, boolean full) {
         Div cell = new Div();
         if (full) cell.setStyle("grid-column:1 / -1;");
@@ -1144,10 +1142,10 @@ public class WRequestForm extends ADForm {
         l.setStyle("display:block; font-size:12px; font-weight:600; color:#64748B; margin-bottom:4px;");
         cell.appendChild(l);
         Combobox cb = new Combobox();
-        // NÃO usar setReadonly(true): o guard ValidateReadonlyComponent do iDempiere
-        // descarta onChange/onSelect de componentes readonly, matando a seleção no
-        // servidor. Combo editável (autocomplete+dropdown); leitura via getValue()
-        // reverse-map trata texto fora da lista.
+        // Do NOT use setReadonly(true): iDempiere's ValidateReadonlyComponent guard drops
+        // onChange/onSelect from readonly components, killing the selection on the server.
+        // Editable combo (autocomplete + dropdown); reading via getValue() + reverse map
+        // handles text that is not in the list.
         cb.setWidth("100%");
         cb.addEventListener(Events.ON_SELECT, e -> { });
         cell.appendChild(cb);
@@ -1155,7 +1153,7 @@ public class WRequestForm extends ADForm {
         return cb;
     }
 
-    /** Cria um bloco rótulo+datebox dentro da grade e devolve o datebox. */
+    /** Creates a label+datebox block in the grid and returns the datebox. */
     private Datebox fieldDate(Div grid, String label) {
         Div cell = new Div();
         Label l = new Label(label);
@@ -1169,7 +1167,7 @@ public class WRequestForm extends ADForm {
         return db;
     }
 
-    /** Seção "Mais detalhes" recolhível: campos de estado secundários (não poluem o topo). */
+    /** Collapsible "More details" section: secondary state fields (keeps the top uncluttered). */
     private Div buildAdvancedSection() {
         Div wrap = new Div();
         wrap.setStyle("margin-top:14px;");
@@ -1201,7 +1199,7 @@ public class WRequestForm extends ADForm {
         setAdvancedExpanded(!advancedExpanded);
     }
 
-    /** Alterna o grid via display (não setVisible — ver ADV_GRID_STYLE). */
+    /** Toggles the grid via display (not setVisible; see ADV_GRID_STYLE). */
     private void setAdvancedExpanded(boolean expanded) {
         advancedExpanded = expanded;
         if (advancedPanel != null)
@@ -1211,7 +1209,7 @@ public class WRequestForm extends ADForm {
     }
 
     // =========================================================================
-    // Lista
+    // List
     // =========================================================================
     private void reloadList() {
         listContainer.getChildren().clear();
@@ -1227,13 +1225,13 @@ public class WRequestForm extends ADForm {
         List<MRequest> list = RequestQueryService.searchRequests(where.toString(), params, "Created DESC");
         listModel.addAll(list);
 
-        // não-lidas (estilo e-mail): negrito nas que mudaram depois da minha última leitura
+        // unread (e-mail style): bold for requests changed after my last read
         List<Integer> ids = new ArrayList<>();
         for (MRequest r : list) ids.add(Integer.valueOf(r.getR_Request_ID()));
         int meUser = Env.getAD_User_ID(Env.getCtx());
         Set<Integer> unread = unreadIds(ids, meUser);
-        Map<Integer, int[]> activity = activityCounts(ids); // iterações + relacionadas, em lote
-        // cor de status por id (pill), resolvida 1x do catálogo de R_Status
+        Map<Integer, int[]> activity = activityCounts(ids); // updates + related, in batch
+        // status color per id (pill), resolved once from the R_Status catalog
         Map<Integer, String> statusColorById = new HashMap<>();
         for (MStatus s : statuses()) statusColorById.put(s.getR_Status_ID(), statusColor(s));
 
@@ -1250,16 +1248,15 @@ public class WRequestForm extends ADForm {
             int[] ac = activity.getOrDefault(Integer.valueOf(r.getR_Request_ID()), ZERO_ACTIVITY);
             listContainer.appendChild(buildRequestRow(r, isUnread, ac, statusColorById));
         }
-        highlightCurrentRow(); // mantém o registro aberto destacado após recarregar
+        highlightCurrentRow(); // keep the open record highlighted after reload
     }
 
-    /** Linha em card: borda-esquerda = prioridade (cue preservado), pill = status,
-     *  título ellipsado (negrito se não-lida), meta = tipo + atividade. Clique abre. */
+    /** Card row: left border = priority, pill = status, ellipsized title (bold if unread),
+     *  meta = type + activity. Click opens it. */
     private Div buildRequestRow(MRequest r, boolean isUnread, int[] ac, Map<Integer, String> statusColorById) {
         final int id = r.getR_Request_ID();
-        // Mesma linha de navegador da Central de Análises (FONTE ÚNICA CockpitStyles):
-        // borda-fina de acento à esquerda (aqui a prioridade), #Nº em negrito, status em
-        // texto colorido (sem pílula), tokens de texto compartilhados. Highlight índigo.
+        // Navigator row using the shared styles: thin accent border on the left (priority),
+        // bold #no., status as colored text (no pill), shared text tokens. Indigo highlight.
         String accent = priorityColor(r.getPriority());
 
         Div row = new Div();
@@ -1268,7 +1265,7 @@ public class WRequestForm extends ADForm {
         row.setTooltiptext(RequestMsg.get("REQO_RowTooltip", r.getDocumentNo(), priorityLabelOf(r.getPriority())));
         row.addEventListener(Events.ON_CLICK, e -> onSelectRequest(id));
 
-        // Header: #Nº (negrito) + status à direita (texto colorido, igual ao navegador da Análise)
+        // Header: #no. (bold) + status on the right (colored text)
         Hlayout headRow = new Hlayout();
         headRow.setValign("middle");
         headRow.setWidth("100%");
@@ -1283,7 +1280,7 @@ public class WRequestForm extends ADForm {
         headRow.appendChild(stLbl);
         row.appendChild(headRow);
 
-        // Título (Title > Summary), ellipsado; "!" se próxima ação vencida
+        // Title (Title, else Summary), ellipsized; "!" if the next action is overdue
         String sum = r.getSummary() != null ? r.getSummary() : "";
         String title = r.get_ValueAsString("Title");
         String primary = !Util.isEmpty(title, true) ? title.trim() : sum;
@@ -1295,7 +1292,7 @@ public class WRequestForm extends ADForm {
         titleLbl.setTooltiptext(sum);
         row.appendChild(titleLbl);
 
-        // Meta: tipo + atividade (iterações · relacionadas) em cinza
+        // Meta: type + activity (updates · related) in gray
         String typeTxt = typeName.getOrDefault(r.getR_RequestType_ID(), "");
         StringBuilder meta = new StringBuilder("<span style=\"display:inline-flex;align-items:center;gap:9px;"
                 + "font-size:10.5px;color:" + RequestUiStyles.LIST_TEXT3 + ";\">");
@@ -1314,7 +1311,7 @@ public class WRequestForm extends ADForm {
         return row;
     }
 
-    /** Destaca a linha do registro aberto (fundo índigo-fraco) preservando a borda de prioridade. */
+    /** Highlights the open record's row (light indigo background), keeping the priority border. */
     private void highlightCurrentRow() {
         for (Map.Entry<Integer, Div> e : rowByRequestId.entrySet()) {
             boolean cur = currentRequestId > 0 && e.getKey().intValue() == currentRequestId;
@@ -1326,11 +1323,11 @@ public class WRequestForm extends ADForm {
     }
 
     // =========================================================================
-    // Detalhe
+    // Detail
     // =========================================================================
     private void onNew() {
         currentRequestId = 0;
-        highlightCurrentRow(); // nenhum row casa 0 → limpa o destaque
+        highlightCurrentRow(); // no row matches 0, so the highlight is cleared
         clearDetail();
         detailNo.setValue(RequestMsg.get("REQO_NewRequest"));
         summaryBox.setFocus(true);
@@ -1366,13 +1363,13 @@ public class WRequestForm extends ADForm {
     }
 
     /**
-     * Estados do detalhe:
-     *  - criando (id=0): campos habilitados; drop-zone da demanda visível (coleta pendente);
-     *    iteração desabilitada; botão Salvar.
-     *  - salva/view (id>0, !editMode): campos desabilitados; sem drop-zone da demanda (anexo
-     *    novo vai pra iteração); iteração habilitada; botão Editar.
-     *  - editando (id>0, editMode): campos habilitados; Salvar+Cancelar; drop-zone da demanda
-     *    segue oculto (pós-criação anexo vai pra iteração).
+     * Detail states:
+     *  - creating (id=0): fields enabled; request drop zone visible (collects pending files);
+     *    updates disabled; Save button.
+     *  - saved/view (id>0, !editMode): fields disabled; no request drop zone (new attachments
+     *    go to an update); updates enabled; Edit button.
+     *  - editing (id>0, editMode): fields enabled; Save + Cancel; request drop zone stays
+     *    hidden (after creation attachments go to an update).
      */
     private void applyMode() {
         boolean isNew = currentRequestId == 0;
@@ -1380,31 +1377,31 @@ public class WRequestForm extends ADForm {
         if (formPanel != null) formPanel.setVisible(editing);
         if (summaryView != null) summaryView.setVisible(!editing);
         if (btnCancel != null) btnCancel.setVisible(editing && !isNew);
-        if (reqUpload != null) reqUpload.setVisible(isNew || editMode); // criar OU editar a demanda
-        if (noteComposer != null) noteComposer.setVisible(!isNew && currentCanInteract); // conversar = só participante
+        if (reqUpload != null) reqUpload.setVisible(isNew || editMode); // creating OR editing the request
+        if (noteComposer != null) noteComposer.setVisible(!isNew && currentCanInteract); // only participants can converse
     }
 
     private void onEdit() {
         if (currentRequestId <= 0) return;
         editMode = true;
         applyMode();
-        refreshReqChips(); // reavalia drop-zone/chips (agora com delete) no modo edição
+        refreshReqChips(); // re-evaluate drop zone/chips (now deletable) in edit mode
     }
 
     private void onCancelEdit() {
-        if (currentRequestId > 0) onSelectRequest(currentRequestId); // recarrega, descarta edição
+        if (currentRequestId > 0) onSelectRequest(currentRequestId); // reload, discarding the edit
     }
 
     private void onSelectRequest(int id) {
         MRequest r = new MRequest(Env.getCtx(), id, null);
         if (r.get_ID() != id) return;
         currentRequestId = id;
-        markRead(id);     // abriu = leu (ledger p/ indicador de não-lidas)
-        clearRowBold(id); // tira o negrito da linha NA HORA (sem esperar reload)
+        markRead(id);     // opened = read (ledger for the unread indicator)
+        clearRowBold(id); // unbold the row right away (no reload needed)
         detailNo.setValue(RequestMsg.get("REQO_RequestNo", r.getDocumentNo()));
         summaryBox.setValue(r.getSummary());
         selectComboByLabel(typeCombo, typeName.get(r.getR_RequestType_ID()));
-        rebuildCategoryCombo(r.getR_RequestType_ID(), r.getR_Category_ID()); // união: não orfana categoria fora da cascata
+        rebuildCategoryCombo(r.getR_RequestType_ID(), r.getR_Category_ID()); // union: keeps a category outside the cascade
         selectComboByLabel(categoryCombo, r.getR_Category_ID() > 0 ? categoryNameOf(r.getR_Category_ID()) : null);
         selectComboByLabel(statusCombo, statusName.get(r.getR_Status_ID()));
         selectComboByLabel(priorityCombo, priorityLabelOf(r.getPriority()));
@@ -1415,7 +1412,7 @@ public class WRequestForm extends ADForm {
         dateCompletePlanBox.setValue(r.getDateCompletePlan());
         selectComboByLabel(confidentialCombo, confidentialLabelByValue.get(r.getConfidentialType()));
         selectComboByLabel(roleCombo, r.getAD_Role_ID() > 0 ? roleName.get(r.getAD_Role_ID()) : null);
-        rebuildGroupCombo(r.getR_RequestType_ID(), r.getR_Category_ID(), r.getR_Group_ID()); // união do grupo atual
+        rebuildGroupCombo(r.getR_RequestType_ID(), r.getR_Category_ID(), r.getR_Group_ID()); // union with the current group
         selectComboByLabel(groupCombo, r.getR_Group_ID() > 0 ? groupName.get(r.getR_Group_ID()) : null);
         setAdvancedExpanded(false);
         if (noteConfidentialCombo != null) selectComboByLabel(noteConfidentialCombo, confidentialLabelByValue.get("A"));
@@ -1428,21 +1425,21 @@ public class WRequestForm extends ADForm {
         applyMode();
         refreshReqChips();
         loadIterations(r);
-        highlightCurrentRow(); // registro aberto fica destacado no grid
+        highlightCurrentRow();
     }
 
-    /** View do detalhe estilo "task" — eyebrow + título + card de 4 colunas +
-     *  banner de espera + Informações + barra de ações. */
+    /** Task-style detail view: eyebrow + title + 4-column card +
+     *  waiting banner + Information + action bar. */
     private void renderSummaryView(MRequest r) {
         if (summaryView == null) return;
         summaryView.getChildren().clear();
 
-        // capacidades do usuário sobre esta solicitação (modelo de acesso)
+        // user's capabilities on this request (access model)
         final boolean canEditR = RequestAccessService.get().canEdit(r.getR_Request_ID(), Env.getCtx());
         final boolean canInteractR = RequestAccessService.get().canInteract(r.getR_Request_ID(), Env.getCtx());
-        currentCanInteract = canInteractR; // applyMode() (roda depois) respeita isto no composer
+        currentCanInteract = canInteractR; // applyMode() (runs later) honors this for the composer
 
-        // ações do orquestrador: forward (barra sticky) vs secundárias/destrutivas (kebab ⋯)
+        // orchestrator actions: forward (sticky bar) vs secondary/destructive (kebab menu)
         List<MRequestTransition> primaryActions = new ArrayList<>();
         List<MRequestTransition> secondaryActions = new ArrayList<>();
         if (canInteractR)
@@ -1451,7 +1448,7 @@ public class WRequestForm extends ADForm {
                 else primaryActions.add(tr);
             }
 
-        // navegador ◀ pos ▶ (anterior/próxima na lista filtrada) + eyebrow (tipo · nº) + ações de janela
+        // navigator (prev/next within the filtered list) + eyebrow (type · no.) + window actions
         Div top = new Div();
         top.setStyle("display:flex; align-items:center; gap:8px; margin-bottom:6px;");
         top.appendChild(buildRecordNav());
@@ -1460,16 +1457,16 @@ public class WRequestForm extends ADForm {
         eyebrow.setStyle("flex:1; font-size:11px; font-weight:800; color:#94A3B8; letter-spacing:1px;");
         top.appendChild(eyebrow);
         if (canEditR) top.appendChild(iconBtn(RequestMsg.get("REQO_Edit"), RequestMsg.get("REQO_EditTooltip"), this::onEdit));
-        // Assumir: quem tem edição pode tomar a responsabilidade (impulsivo + justificativa no histórico)
+        // Take over: anyone with edit rights can take ownership (immediate, with a justification recorded in the history)
         if (canEditR && r.getSalesRep_ID() != Env.getAD_User_ID(Env.getCtx()))
             top.appendChild(iconBtn(RequestMsg.get("REQO_Assume"), RequestMsg.get("REQO_AssumeTooltip"),
                     () -> showAssumeModal(r)));
-        // kebab ⋯ : abrir na janela nativa + ações secundárias/destrutivas (Cancelar/Reabrir)
+        // kebab menu: open in the standard window + secondary/destructive actions (Cancel/Reopen)
         Component kebab = buildKebab(r, secondaryActions);
         if (kebab != null) top.appendChild(kebab);
         summaryView.appendChild(top);
 
-        // breadcrumb: quando esta solicitação é uma subdemanda, link ↑ pra mãe
+        // breadcrumb: when this request is a sub-request, link up to the parent
         int parentId = r.getR_RequestRelated_ID();
         if (parentId > 0) {
             MRequest parent = new MRequest(Env.getCtx(), parentId, null);
@@ -1486,7 +1483,7 @@ public class WRequestForm extends ADForm {
             summaryView.appendChild(up);
         }
 
-        // título grande + subtítulo (descrição)
+        // large title + subtitle (description)
         String title = r.get_ValueAsString("Title");
         boolean hasTitle = !Util.isEmpty(title, true);
         Label h = new Label(hasTitle ? title.trim() : nz(r.getSummary(), RequestMsg.get("REQO_NoTitle")));
@@ -1499,7 +1496,7 @@ public class WRequestForm extends ADForm {
                 + "white-space:pre-wrap; word-break:break-word; margin-bottom:16px;");
         summaryView.appendChild(sub);
 
-        // card de 4 colunas: Situação | Responsável | Próxima ação | Prazo final
+        // 4-column card: Status | Assignee | Next action | Due date
         MStatus st = MStatus.get(Env.getCtx(), r.getR_Status_ID());
         String sc = st != null ? statusColor(st) : "#94A3B8";
         Div sitVal = new Div();
@@ -1541,15 +1538,15 @@ public class WRequestForm extends ADForm {
 
         renderRelatedLinks(r);
 
-        // banner âmbar quando Em Espera (status WAITING): nomeia quem/o quê espera + clicável (abre a relacionada)
+        // amber banner while Waiting (WAITING status): names who/what it waits on, clickable (opens the related request)
         if (st != null && RequestBoardConfig.STATUS_Waiting.equals(st.getValue())) {
             List<MRequest> kids = childrenOf(r.get_ID());
-            final MRequest waiting = kids.isEmpty() ? null : kids.get(kids.size() - 1); // a relacionada mais recente
+            final MRequest waiting = kids.isEmpty() ? null : kids.get(kids.size() - 1); // most recent related request
             Div banner = new Div();
             banner.setStyle("display:flex; align-items:center; gap:8px; background:#FFFBEB; border:1px solid #FDE68A; "
                     + "border-radius:10px; padding:10px 14px; margin-bottom:16px; color:#92400E; font-size:13px; font-weight:600;"
                     + (waiting != null ? " cursor:pointer;" : ""));
-            Div wdot = new Div(); // indicador âmbar de "espera" (glyph de ampulheta virava tofu na fonte)
+            Div wdot = new Div(); // amber "waiting" dot (an hourglass glyph rendered as tofu in the font)
             wdot.setStyle("width:8px; height:8px; border-radius:50%; background:#D97706; flex:none;");
             banner.appendChild(wdot);
             StringBuilder txt = new StringBuilder();
@@ -1577,10 +1574,10 @@ public class WRequestForm extends ADForm {
             summaryView.appendChild(banner);
         }
 
-        // Arquivos do projeto: URL externa (Drive/SharePoint) + anexos nativos
+        // Project files: external URL (Drive/SharePoint) + standard attachments
         renderProjectFolder(r, canEditR);
 
-        // Informações (label/valor)
+        // Information (label/value)
         Label infoHd = new Label(RequestMsg.get("REQO_InfoHeader"));
         infoHd.setStyle("display:block; font-size:11px; font-weight:800; color:#94A3B8; letter-spacing:1px; margin-bottom:8px;");
         summaryView.appendChild(infoHd);
@@ -1599,12 +1596,12 @@ public class WRequestForm extends ADForm {
 
         renderReadReceipt(r);
         renderSubdemands(r, canInteractR);
-        if (canInteractR) renderActionBar(primaryActions); // agir = só participante
+        if (canInteractR) renderActionBar(primaryActions); // only participants can act
     }
 
-    /** Recibo de leitura: entre os ENVOLVIDOS (responsável + quem interagiu via iterações), quem já
-     *  viu a solicitação e quando — estilo "visto por". Gated por SysConfig RISKORA_REQUEST_READ_RECEIPT
-     *  (default Y; admin desliga pondo N). "Visto" = z_LastReadDate >= última mudança; senão "há novidades". */
+    /** Read receipt: among those INVOLVED (assignee + users who posted updates), who has seen
+     *  the request and when ("seen by"). Controlled by SysConfig RISKORA_REQUEST_READ_RECEIPT
+     *  (default Y). "Seen" = z_LastReadDate &gt;= last change; otherwise "has news". */
     private void renderReadReceipt(MRequest r) {
         if (!MSysConfig.getBooleanValue("RISKORA_REQUEST_READ_RECEIPT", true, Env.getAD_Client_ID(Env.getCtx())))
             return;
@@ -1623,7 +1620,7 @@ public class WRequestForm extends ADForm {
         summaryView.appendChild(hd);
         for (int[] iv : involved) {
             int uid = iv[0];
-            long readS = iv[1]; // epoch seconds (0 = nunca leu; cabe em int até 2038)
+            long readS = iv[1]; // epoch seconds (0 = never read)
             Div row = new Div();
             row.setStyle("display:flex; align-items:center; gap:8px; margin-bottom:6px;");
             row.appendChild(avatarSmall(names.getOrDefault(Integer.valueOf(uid), "?")));
@@ -1643,13 +1640,13 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Ações que vão pro kebab ⋯ (secundárias/destrutivas) em vez da barra forward. */
+    /** Actions shown in the kebab menu (secondary/destructive) instead of the forward bar. */
     private boolean isSecondaryAction(String code) {
         return MRequestTransition.ACTIONCODE_Cancel.equals(code) || MRequestTransition.ACTIONCODE_Reopen.equals(code);
     }
 
-    /** Kebab ⋯ do cabeçalho: "abrir na janela nativa" + ações secundárias (Cancelar/Reabrir).
-     *  Retorna null quando não há nada a oferecer. */
+    /** Header kebab menu: "open in standard window" + secondary actions (Cancel/Reopen).
+     *  Returns null when there is nothing to offer. */
     private Component buildKebab(MRequest r, List<MRequestTransition> secondary) {
         if (!canZoom && secondary.isEmpty()) return null;
         final int id = r.getR_Request_ID();
@@ -1673,7 +1670,7 @@ public class WRequestForm extends ADForm {
                 + "padding:5px 12px; font-weight:800; cursor:pointer; font-size:14px; line-height:1;");
         b.setTooltiptext(RequestMsg.get("REQO_MoreActions"));
         b.addEventListener(Events.ON_CLICK, e -> pop.open(b, "after_end"));
-        // Button ZK é folha (não aceita filhos) — o Menupopup mora no wrapper Div, ao lado do botão
+        // A ZK Button is a leaf (no children): the Menupopup lives in the wrapper Div, next to the button
         Div wrap = new Div();
         wrap.setStyle("display:inline-flex; flex:none;");
         wrap.appendChild(b);
@@ -1681,10 +1678,10 @@ public class WRequestForm extends ADForm {
         return wrap;
     }
 
-    /** Card "Arquivos do projeto": links pras PASTAS EXTERNAS (URL em Drive/SharePoint — arquivos
-     *  grandes) do TIPO (projeto) E/OU da SOLICITAÇÃO — se as duas existem, **se complementam**
-     *  (dois links), não se excluem — + os ANEXOS NATIVOS da solicitação (chips com preview).
-     *  "Trocar/Vincular" (só com edição) grava a URL no nível da solicitação. */
+    /** "Project files" card: links to EXTERNAL FOLDERS (URL on Drive/SharePoint, for large files)
+     *  of the TYPE (project) and/or the REQUEST; when both exist both links are shown. Also shows
+     *  the request's standard ATTACHMENTS (chips with preview).
+     *  "Change/Link" (edit rights only) stores the URL at the request level. */
     private void renderProjectFolder(MRequest r, boolean canEdit) {
         String reqUrl = r.get_ValueAsString("RKR_FolderUrl");
         String typeUrl = typeFolderUrl(r.getR_RequestType_ID());
@@ -1722,7 +1719,7 @@ public class WRequestForm extends ADForm {
         txt.appendChild(sl);
         top.appendChild(txt);
 
-        // Pasta do PROJETO (tipo) e da SOLICITAÇÃO coexistem — um link cada quando existem.
+        // PROJECT (type) and REQUEST folders coexist: one link each when present.
         if (hasType) {
             final String openType = typeUrl.trim();
             top.appendChild(folderLink(RequestMsg.get("REQO_FolderProject") + " ↗", RequestMsg.get("REQO_OpenProjectFolderTooltip"),
@@ -1739,7 +1736,7 @@ public class WRequestForm extends ADForm {
                     () -> showFolderModal(r, reqUrl)));
         card.appendChild(top);
 
-        // anexos nativos do request (chips clicáveis com preview; sem delete aqui)
+        // standard attachments of the request (clickable chips with preview; no delete here)
         if (attCount > 0) {
             Div chips = new Div();
             chips.setStyle("display:flex; flex-wrap:wrap; gap:6px;");
@@ -1749,7 +1746,7 @@ public class WRequestForm extends ADForm {
         summaryView.appendChild(card);
     }
 
-    /** Link textual compacto (estilo do card da ref) com ação. */
+    /** Compact text link with an action. */
     private Label folderLink(String label, String tip, Runnable action) {
         Label a = new Label(label);
         a.setStyle("flex:none; font-size:13px; font-weight:700; color:#B45309; cursor:pointer; margin-left:12px; white-space:nowrap;");
@@ -1758,7 +1755,7 @@ public class WRequestForm extends ADForm {
         return a;
     }
 
-    /** URL da pasta padrão do Tipo (projeto). */
+    /** Default folder URL of the Type (project). */
     private String typeFolderUrl(int typeId) {
         return RequestQueryService.typeFolderUrl(typeId);
     }
@@ -1768,15 +1765,15 @@ public class WRequestForm extends ADForm {
         return att == null ? 0 : att.getEntries().length;
     }
 
-    /** Abre a URL externa em nova aba (window.open — URL pode ser cross-origin). */
+    /** Opens the external URL in a new tab (window.open; the URL may be cross-origin). */
     private void openFolderUrl(String url) {
         String u = url.trim();
-        if (!u.matches("(?i)^[a-z][a-z0-9+.-]*://.*")) u = "https://" + u; // tolera URL sem esquema
+        if (!u.matches("(?i)^[a-z][a-z0-9+.-]*://.*")) u = "https://" + u; // tolerate a URL without scheme
         String js = u.replace("\\", "\\\\").replace("'", "\\'");
         org.zkoss.zk.ui.util.Clients.evalJavaScript("window.open('" + js + "','_blank','noopener')");
     }
 
-    /** Modal "Vincular/Trocar pasta": edita a URL externa no nível da solicitação. */
+    /** "Link/Change folder" modal: edits the external URL at the request level. */
     private void showFolderModal(MRequest r, String current) {
         Window dlg = new Window();
         dlg.setTitle(RequestMsg.get("REQO_ExternalFolderOf", r.getDocumentNo()));
@@ -1832,7 +1829,7 @@ public class WRequestForm extends ADForm {
             if (r.get_ID() != reqId) return;
             r.set_ValueOfColumn("RKR_FolderUrl", url);
             r.saveEx();
-            onSelectRequest(reqId); // recarrega o card
+            onSelectRequest(reqId); // reload the card
         } catch (Exception ex) {
             log.severe("Failed to save project folder: " + ex.getMessage());
             Messagebox.showDialog(RequestMsg.get("REQO_FolderSaveFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"),
@@ -1840,14 +1837,14 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** "Solicitações relacionadas" (filhas via R_RequestRelated_ID nativo): lista as
-     *  relacionadas + botão "Nova relacionada" (abre modal atribuindo a uma pessoa ou perfil). */
+    /** "Related requests" (children via the standard R_RequestRelated_ID): lists them plus a
+     *  "New related" button (opens a modal to assign to a person or a role). */
     private void renderSubdemands(MRequest r, boolean canInteract) {
         List<MRequest> kids = childrenOf(r.get_ID());
         Div head = new Div();
         head.setStyle("display:flex; align-items:center; gap:8px; margin-top:18px; margin-bottom:8px;");
 
-        // título clicável (chevron + contador) → colapsa/expande a lista (seção "detalhes" da ref)
+        // clickable title (chevron + counter) collapses/expands the list
         Div titlePart = new Div();
         titlePart.setStyle("flex:1; display:flex; align-items:center; gap:6px;"
                 + (kids.isEmpty() ? "" : " cursor:pointer; user-select:none;"));
@@ -1860,7 +1857,7 @@ public class WRequestForm extends ADForm {
         hd.setStyle("font-size:11px; font-weight:800; color:#94A3B8; letter-spacing:1px;");
         titlePart.appendChild(hd);
         head.appendChild(titlePart);
-        if (canInteract) // criar relacionada = ação sobre a solicitação
+        if (canInteract) // creating a related request is an action on the request
             head.appendChild(iconBtn(RequestMsg.get("REQO_NewRelated"), RequestMsg.get("REQO_NewRelatedTooltip"),
                     () -> showNewSubdemandModal(r)));
         summaryView.appendChild(head);
@@ -1882,7 +1879,7 @@ public class WRequestForm extends ADForm {
         });
     }
 
-    /** Uma linha de solicitação relacionada: dot de status, #nº + título, status, responsável — clicável abre. */
+    /** One related-request row: status dot, #no. + title, status, assignee; click opens it. */
     private Div subdemandRow(MRequest k) {
         final int kid = k.get_ID();
         MStatus kst = MStatus.get(Env.getCtx(), k.getR_Status_ID());
@@ -1905,7 +1902,7 @@ public class WRequestForm extends ADForm {
         txt.appendChild(num);
         txt.appendChild(tl);
         row.appendChild(txt);
-        // próxima ação / prazo (vermelho se atrasado) — espelha a coluna "hoje" do print
+        // next action / due date (red when overdue)
         Timestamp kna = k.getDateNextAction();
         if (kna != null) {
             Label dt = new Label(isOverdue(kna) ? "! " + DF_DATE.format(kna) : DF_DATE.format(kna));
@@ -1927,13 +1924,13 @@ public class WRequestForm extends ADForm {
         return row;
     }
 
-    /** Filhas de uma solicitação pelo vínculo nativo R_RequestRelated_ID (mais recentes por último). */
+    /** Children of a request via the standard R_RequestRelated_ID link (most recent last). */
     private List<MRequest> childrenOf(int parentId) {
         return RequestQueryService.childrenOf(parentId);
     }
 
-    /** Modal "Nova solicitação relacionada": título + descrição + atribuição (pessoa OU perfil).
-     *  Cria uma relacionada ligada por R_RequestRelated_ID, herdando tipo/org da origem. */
+    /** "New related request" modal: title + description + assignment (person OR role).
+     *  Creates a request linked by R_RequestRelated_ID, inheriting type/org from the origin. */
     private void showNewSubdemandModal(MRequest parent) {
         Window dlg = new Window();
         dlg.setTitle(RequestMsg.get("REQO_NewRelatedTitle", parent.getDocumentNo()));
@@ -2004,7 +2001,7 @@ public class WRequestForm extends ADForm {
         dlg.doModal();
     }
 
-    /** Persiste a filha (herda tipo/org/prioridade da mãe, status default) e recarrega o detalhe. */
+    /** Saves the child (inherits type/org/priority from the parent, default status) and reloads the detail. */
     private void createSubdemand(MRequest parent, String title, String descr, int userId, int roleId) {
         try {
             MRequest child = new MRequest(Env.getCtx(), 0, null);
@@ -2015,13 +2012,13 @@ public class WRequestForm extends ADForm {
             int stId = defaultStatusId();
             if (stId > 0) child.setR_Status_ID(stId);
             child.setPriority(parent.getPriority() != null ? parent.getPriority() : X_R_Request.PRIORITY_Medium);
-            // SalesRep_ID é NOT NULL no R_Request: pessoa escolhida, senão o criador (igual onSave)
+            // SalesRep_ID is NOT NULL on R_Request: chosen person, otherwise the creator (same as onSave)
             child.setSalesRep_ID(userId > 0 ? userId : Env.getAD_User_ID(Env.getCtx()));
             if (roleId > 0) child.setAD_Role_ID(roleId);
             child.setR_RequestRelated_ID(parent.get_ID());
             child.saveEx();
             refreshCurrentView();
-            onSelectRequest(parent.get_ID()); // recarrega mãe → a nova filha aparece na lista
+            onSelectRequest(parent.get_ID()); // reload the parent so the new child appears in the list
         } catch (Exception ex) {
             log.severe("Failed to create related request: " + ex.getMessage());
             Messagebox.showDialog(RequestMsg.get("REQO_CreateRelatedFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"),
@@ -2029,8 +2026,8 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Modal "Assumir": impulsivo (qualquer um com edição) mas exige justificativa — que fica
-     *  no histórico pro responsável anterior enxergar quem tomou e por quê. */
+    /** "Take over" modal: immediate (anyone with edit rights) but requires a justification,
+     *  recorded in the history so the previous assignee can see who took it and why. */
     private void showAssumeModal(MRequest r) {
         int prevOwner = r.getSalesRep_ID();
         String prevName = prevOwner > 0 ? userName.getOrDefault(prevOwner, resolveUserName(prevOwner)) : RequestMsg.get("REQO_Nobody");
@@ -2082,20 +2079,20 @@ public class WRequestForm extends ADForm {
         dlg.doModal();
     }
 
-    /** Troca o responsável pra o usuário logado + registra a troca no histórico (visível pro
-     *  responsável anterior) + recarrega o detalhe. */
+    /** Makes the logged-in user the assignee, records the change in the history (visible to
+     *  the previous assignee) and reloads the detail. */
     private void assumeRequest(MRequest r, String justification, String prevName) {
         try {
             MRequest fresh = loadCurrentRequest();
-            if (fresh == null) return; // removida por outra sessão
+            if (fresh == null) return; // deleted by another session
             int me = Env.getAD_User_ID(Env.getCtx());
             fresh.setSalesRep_ID(me);
             fresh.saveEx();
             MRequestUpdate u = new MRequestUpdate(fresh);
             u.setResult(RequestMsg.get("REQO_AssumedNote", prevName, justification));
             u.saveEx();
-            refreshCurrentView();            // responsável mudou → reflete na lista/board
-            onSelectRequest(fresh.get_ID()); // recarrega detalhe + timeline
+            refreshCurrentView();            // assignee changed: refresh list/board
+            onSelectRequest(fresh.get_ID()); // reload detail + timeline
         } catch (Exception ex) {
             log.severe("Failed to take over request: " + ex.getMessage());
             Messagebox.showDialog(RequestMsg.get("REQO_AssumeFailed", ex.getMessage()), Msg.getMsg(Env.getCtx(), "Error"),
@@ -2103,13 +2100,13 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Barra de ações do orquestrador — botões vêm de getAvailableActions
-     *  (config declarativa RKR_Request_Transition por tipo+status). Vazio = sem barra. */
+    /** Orchestrator action bar; buttons come from getAvailableActions
+     *  (declarative RKR_Request_Transition config per type + status). Empty = no bar. */
     private void renderActionBar(List<MRequestTransition> actions) {
         if (actions == null || actions.isEmpty()) return;
         Div bar = new Div();
-        // barra de ações FLUI naturalmente após os detalhes (NÃO sticky — sticky no bottom
-        // cobria a descrição/detalhes que ainda não rolaram). Scroll único, nada escondido.
+        // The action bar flows after the details (NOT sticky: a bottom-sticky bar covered
+        // description/details not yet scrolled into view). Single scroll, nothing hidden.
         bar.setStyle("display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; padding:14px 0 10px 0; "
                 + "border-top:1px solid #E2E8F0; background:#FFFFFF;");
         for (MRequestTransition tr : actions) {
@@ -2126,8 +2123,8 @@ public class WRequestForm extends ADForm {
         summaryView.appendChild(bar);
     }
 
-    /** Navegador de registros: ◀ posição ▶ sobre a lista filtrada atual (listbox).
-     *  Some do contexto se a solicitação aberta não está na lista (ex.: subdemanda avulsa). */
+    /** Record navigator: prev / position / next over the current filtered list.
+     *  Hidden when the open request is not in the list (e.g. a standalone sub-request). */
     private Component buildRecordNav() {
         int size = listModel.size(), idx = -1;
         for (int i = 0; i < size; i++)
@@ -2153,17 +2150,17 @@ public class WRequestForm extends ADForm {
         return b;
     }
 
-    /** Pula pro registro de índice i na lista filtrada (mesmo caminho do clique na linha). */
+    /** Jumps to record i in the filtered list (same path as clicking the row). */
     private void gotoListIndex(int i) {
         if (i < 0 || i >= listModel.size()) return;
         navigateTo(listModel.get(i).getR_Request_ID());
     }
 
-    /** Botão discreto (zoom/editar) do cabeçalho do detalhe. */
+    /** Subtle (zoom/edit) button for the detail header. */
     private Button iconBtn(String label, String tip, Runnable action) {
         Button b = new Button(label);
-        // !important vence a regra do tema que pinta todo botão de Window modal de roxo
-        // (.z-window-modal .z-button → var(--rk-color-primary) !important), aplicada no popup do kanban.
+        // !important overrides theme rules that color every button inside a modal Window
+        // (e.g. .z-window-modal .z-button ... !important), which applies in the kanban popup.
         b.setStyle("background:#FFFFFF !important; color:#64748B !important; border:1px solid #E2E8F0 !important; "
                 + "border-radius:8px; padding:5px 12px; font-weight:600; cursor:pointer; font-size:12px;");
         b.setTooltiptext(tip);
@@ -2171,7 +2168,7 @@ public class WRequestForm extends ADForm {
         return b;
     }
 
-    /** Célula do card de 4 colunas: rótulo em caixa-alta + valor. */
+    /** 4-column card cell: uppercase label + value. */
     private Div cardCell(String label, Component value, boolean leftBorder) {
         Div cell = new Div();
         cell.setStyle("padding:12px 14px;" + (leftBorder ? " border-left:1px solid #E2E8F0;" : ""));
@@ -2199,7 +2196,7 @@ public class WRequestForm extends ADForm {
         return a;
     }
 
-    /** Linha label/valor da seção Informações (grid 2 colunas). */
+    /** Label/value row of the Information section (2-column grid). */
     private void infoRow(Div grid, String label, String value) {
         Label l = new Label(label);
         l.setStyle("font-size:13px; color:#94A3B8;");
@@ -2213,8 +2210,8 @@ public class WRequestForm extends ADForm {
         return Util.isEmpty(s, true) ? def : s.trim();
     }
 
-    /** "Quem vê": nível de confidencialidade nativo (A/C/I/P) + o que significa — hoje A/C/I viravam
-     *  só um rótulo solto ("Interno") sem dizer o alcance. Alinha com o modelo de acesso. */
+    /** "Who can see": standard confidentiality level (A/C/I/P) plus what it means,
+     *  aligned with the access model. */
     private String confidentialDescriptive(String ct) {
         if (Util.isEmpty(ct, true)) ct = "A";
         switch (ct) {
@@ -2226,17 +2223,17 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Acesso rápido aos registros relacionados: FKs nativas de R_Request (parceiro,
-     *  pedido, projeto, fatura, etc.) + o par genérico AD_Table_ID/Record_ID. Cada chip
-     *  dá zoom na janela nativa do registro (AEnv.zoom). Só mostra os que estão setados. */
+    /** Quick access to related records: standard R_Request FKs (partner, order, project,
+     *  invoice, etc.) plus the generic AD_Table_ID/Record_ID pair. Each chip zooms to the
+     *  record's standard window (AEnv.zoom). Only set links are shown. */
     private void renderRelatedLinks(MRequest r) {
         List<int[]> links = new ArrayList<>();            // {tableId, recordId}
         List<String> labels = new ArrayList<>();
-        // rótulo = nome do elemento da FK no core (já traduzido)
+        // label = name of the FK element in core (already translated)
         for (String fk : new String[]{ "C_BPartner_ID", "AD_User_ID", "C_Project_ID", "C_Order_ID", "C_Invoice_ID",
                 "C_Payment_ID", "M_InOut_ID", "M_Product_ID", "A_Asset_ID", "C_Activity_ID", "C_Campaign_ID" })
             relAdd(links, labels, Msg.getElement(Env.getCtx(), fk), fk.substring(0, fk.length() - 3), r.get_ValueAsInt(fk));
-        // par genérico Tabela / ID do Registro
+        // generic Table / Record ID pair
         int gTableId = r.get_ValueAsInt("AD_Table_ID"), gRecId = r.get_ValueAsInt("Record_ID");
         if (gTableId > 0 && gRecId > 0) {
             MTable gt = MTable.get(Env.getCtx(), gTableId);
@@ -2272,20 +2269,20 @@ public class WRequestForm extends ADForm {
         labels.add(relLabel(label, tableName, recordId, label));
     }
 
-    /** "<rótulo> · <identificador>" quando dá pra resolver barato (Name/DocumentNo/Value); senão só o rótulo. */
+    /** "label · identifier" when cheaply resolvable (Name/DocumentNo/Value); otherwise just the label. */
     private String relLabel(String label, String tableName, int recordId, String fallback) {
         String id = resolveRecordIdentifier(tableName, recordId);
         return Util.isEmpty(id, true) ? fallback : label + " · " + id;
     }
 
-    /** Identificador curto do registro via a coluna de nome usual da tabela (1 query leve). */
+    /** Short record identifier via the table's usual name column (one light query). */
     private String resolveRecordIdentifier(String tableName, int recordId) {
         return RequestQueryService.recordIdentifier(tableName, recordId);
     }
 
-    /** Zoom pro registro vinculado. AD_User tem a janela padrão "Usuário" (108); se o registro
-     *  for um lead (IsSalesLead/IsVendorLead), manda pra janela "Lead" (53153) quando o papel
-     *  tem acesso. Demais casos (e lead sem acesso à janela): zoom nativo padrão da tabela. */
+    /** Zoom to the linked record. AD_User's default window is "User" (108); if the record is
+     *  a lead (IsSalesLead/IsVendorLead), zoom to the "Lead" window (53153) when the role has
+     *  access. Otherwise (including leads without window access): the table's standard zoom. */
     private void smartZoom(int tableId, int recId) {
         if (recId > 0 && tableId == MTable.getTable_ID("AD_User") && isLead(recId)
                 && MRole.getDefault().getWindowAccess(LEAD_WINDOW_ID) != null) {
@@ -2298,13 +2295,13 @@ public class WRequestForm extends ADForm {
         AEnv.zoom(tableId, recId);
     }
 
-    /** Registro AD_User é um lead (sales ou vendor)? 1 query leve. */
+    /** Whether the AD_User record is a lead (sales or vendor). One light query. */
     private boolean isLead(int userId) {
         return RequestQueryService.isLead(userId);
     }
 
-    /** A AÇÃO exige o que precisa: se roteia (REASSIGN/CREATE_CHILD) ou pede
-     *  ConfirmPrompt, abre modal coletando destino + observação; senão executa direto. */
+    /** If the action routes (REASSIGN/CREATE_CHILD) or has a ConfirmPrompt, opens a modal
+     *  collecting target + note; otherwise runs it directly. */
     private void onExecuteAction(MRequestTransition tr) {
         if (currentRequestId <= 0) return;
         boolean needsRouting = false, createsChild = false;
@@ -2319,12 +2316,12 @@ public class WRequestForm extends ADForm {
         }
         String prompt = tr.getRKR_ConfirmPrompt();
         if (!needsRouting && Util.isEmpty(prompt, true))
-            runAction(tr, new ActionInput()); // ação simples (ex.: Iniciar/Concluir): executa direto
+            runAction(tr, new ActionInput()); // simple action (e.g. Start/Complete): run directly
         else
             showActionModal(tr, prompt, needsRouting, createsChild);
     }
 
-    /** Modal que coleta o que a ação exige: motivo/descrição + responsável destino. */
+    /** Modal collecting what the action requires: reason/description + target assignee. */
     private void showActionModal(MRequestTransition tr, String prompt, boolean needsRouting, boolean createsChild) {
         Window dlg = new Window();
         dlg.setTitle(tr.getName());
@@ -2383,24 +2380,24 @@ public class WRequestForm extends ADForm {
         dlg.doModal();
     }
 
-    /** Executa a ação pelo motor em transação própria (atômica) + recarrega. */
+    /** Runs the action through the engine in its own (atomic) transaction and reloads. */
     private void runAction(MRequestTransition tr, ActionInput input) {
         final int reqId = currentRequestId;
         final String code = tr.getRKR_ActionCode();
         final org.riskora.request.engine.ActionResult[] res = { null };
         try {
             Trx.run(trxName -> res[0] = new OrchestratorEngine(Env.getCtx(), trxName).executeAction(reqId, code, input));
-            onSelectRequest(reqId); // recarrega detalhe + timeline + status
-            refreshCurrentView();   // status pode ter mudado (ex.: encerrou → some da lista/board)
-            offerOpenCreated(res[0]); // Fase D: se a ação criou um registro, oferece abri-lo
+            onSelectRequest(reqId); // reload detail + timeline + status
+            refreshCurrentView();   // status may have changed (e.g. closed: leaves the list/board)
+            offerOpenCreated(res[0]); // if the action created a record, offer to open it
         } catch (Exception ex) {
             Messagebox.showDialog(RequestMsg.get("REQO_ActionFailed", ex.getMessage()),
                     Msg.getMsg(Env.getCtx(), "Error"), Messagebox.OK, Messagebox.ERROR);
         }
     }
 
-    /** Fase D (navegação): após uma ação que cria um registro (CREATE_RECORD/CREATE_CHILD),
-     *  oferece abri-lo na janela nativa (AEnv.zoom ao novo PK). Afordance opcional, não intrusivo. */
+    /** After an action that creates a record (CREATE_RECORD/CREATE_CHILD), offers to open it
+     *  in the standard window (AEnv.zoom to the new PK). Optional and non-intrusive. */
     private void offerOpenCreated(org.riskora.request.engine.ActionResult r) {
         if (r == null || !r.hasCreatedRecord()) return;
         final int tid = r.getCreatedTableId(), rid = r.getCreatedRecordId();
@@ -2425,8 +2422,8 @@ public class WRequestForm extends ADForm {
         return d;
     }
 
-    /** Feed de atividade: notas (R_RequestUpdate) + mudanças de estado (R_RequestAction)
-     *  intercaladas em ordem cronológica (mais antigo em cima). */
+    /** Activity feed: notes (R_RequestUpdate) + state changes (R_RequestAction)
+     *  interleaved chronologically (oldest first). */
     private void loadIterations(MRequest r) {
         iterationsBox.getChildren().clear();
         List<FeedEntry> feed = new ArrayList<>();
@@ -2451,7 +2448,7 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Balão de nota (R_RequestUpdate): avatar + autor/data + badge de visibilidade + texto + anexos. */
+    /** Note bubble (R_RequestUpdate): avatar + author/date + visibility badge + text + attachments. */
     private Div renderNoteEntry(MRequestUpdate u, boolean last) {
         Timestamp ts = u.getCreated();
         String who = resolveUserName(u.getCreatedBy());
@@ -2479,7 +2476,7 @@ public class WRequestForm extends ADForm {
                     + "border:1px solid #FDE68A; border-radius:999px; padding:1px 8px;");
             hdr.appendChild(cb);
         }
-        // Zoom pra aba de Atualização da janela nativa (gated por acesso à AD_Window 201).
+        // Zoom to the Update tab of the standard window (gated by access to AD_Window 201).
         if (canZoom) {
             Div zsp = new Div(); zsp.setStyle("flex:1;"); hdr.appendChild(zsp);
             final int updId = u.getR_RequestUpdate_ID();
@@ -2502,7 +2499,7 @@ public class WRequestForm extends ADForm {
         return item;
     }
 
-    /** Linha de mudança de estado (R_RequestAction): discreta, "campo: de → para". */
+    /** State change line (R_RequestAction): subtle, "field: from → to". */
     private Div renderChangeEntry(FeedEntry fe, boolean last) {
         Div item = new Div();
         item.setStyle("position:relative; margin-left:14px; padding:0 0 " + (last ? "2px" : "18px") + " 30px; "
@@ -2542,14 +2539,14 @@ public class WRequestForm extends ADForm {
         return item;
     }
 
-    /** Reconstrói eventos "de → para" a partir do R_RequestAction (log esparso de valores antigos). */
+    /** Rebuilds "from → to" events from R_RequestAction (a sparse log of old values). */
     private List<FeedEntry> buildChangeEntries(MRequest r) {
         List<FeedEntry> result = new ArrayList<>();
-        MRequestAction[] actions = r.getActions(); // Created DESC (mais novo primeiro)
+        MRequestAction[] actions = r.getActions(); // Created DESC (newest first)
         if (actions == null || actions.length == 0) return result;
         Map<String, Object> current = new HashMap<>();
         for (String col : FEED_COLS) current.put(col, r.get_Value(col));
-        // DESC → caminha do mais novo pro mais antigo, "rebobinando" o valor a cada evento
+        // walk newest to oldest, "rewinding" the current value at each event
         for (MRequestAction a : actions) {
             Set<String> nulls = new HashSet<>();
             String nc = a.get_ValueAsString("NullColumns");
@@ -2561,7 +2558,7 @@ public class WRequestForm extends ADForm {
                 Object oldVal = nulls.contains(col) ? null : a.get_Value(col);
                 Object newVal = current.get(col);
                 changes.add(new String[]{ feedLabel(col), formatFeedValue(col, oldVal), formatFeedValue(col, newVal) });
-                current.put(col, oldVal); // rebobina
+                current.put(col, oldVal); // rewind
             }
             if (!changes.isEmpty()) result.add(FeedEntry.change(a.getCreated(), a.getCreatedBy(), changes));
         }
@@ -2614,7 +2611,7 @@ public class WRequestForm extends ADForm {
         return "—";
     }
 
-    /** Entrada do feed: nota (R_RequestUpdate) OU mudança de estado (lista de [campo, de, para]). */
+    /** Feed entry: a note (R_RequestUpdate) OR a state change (list of [field, from, to]). */
     private static final class FeedEntry {
         final Timestamp time;
         final boolean isNote;
@@ -2635,8 +2632,8 @@ public class WRequestForm extends ADForm {
         return ("" + p[0].charAt(0) + p[p.length - 1].charAt(0)).toUpperCase();
     }
 
-    /** Carrega a demanda atual; se sumiu (removida por outra sessão), avisa, limpa o
-     *  estado e retorna null — evita PO stale (Record_ID=0/AD_Client_ID=0 → cross-tenant no saveEx). */
+    /** Loads the current request; if it is gone (deleted by another session), warns, clears
+     *  state and returns null. Avoids a stale PO (Record_ID=0/AD_Client_ID=0, cross-tenant on saveEx). */
     private MRequest loadCurrentRequest() {
         MRequest r = new MRequest(Env.getCtx(), currentRequestId, null);
         if (r.get_ID() != currentRequestId) {
@@ -2671,7 +2668,7 @@ public class WRequestForm extends ADForm {
                 r.setAD_Org_ID(0);
             } else {
                 r = loadCurrentRequest();
-                if (r == null) return; // demanda removida — já avisou e limpou
+                if (r == null) return; // request deleted; already warned and cleared
             }
             r.setSummary(summary.trim());
             r.setR_RequestType_ID(typeId);
@@ -2698,7 +2695,7 @@ public class WRequestForm extends ADForm {
                     attachMediaTo(MRequest.Table_ID, currentRequestId, r.get_UUID(), m);
                 pendingReqMedia.clear();
             }
-            refreshCurrentView(); // refresca lista OU kanban (antes só lista — board ficava velho)
+            refreshCurrentView(); // refresh list OR kanban
             selectListRow(currentRequestId);
             onSelectRequest(currentRequestId);
             Messagebox.showDialog(RequestMsg.get("REQO_RequestSaved"), "OK", Messagebox.OK, Messagebox.INFORMATION);
@@ -2715,7 +2712,7 @@ public class WRequestForm extends ADForm {
         if (Util.isEmpty(note, true) && pendingNoteMedia.isEmpty()) return;
         try {
             MRequest r = loadCurrentRequest();
-            if (r == null) return; // demanda removida
+            if (r == null) return; // request deleted
             MRequestUpdate u = new MRequestUpdate(r);
             u.setResult(Util.isEmpty(note, true) ? RequestMsg.get("REQO_AttachmentsOnlyNote") : note.trim());
             String conf = confidentialValueByLabel.get(valOf(noteConfidentialCombo));
@@ -2735,10 +2732,10 @@ public class WRequestForm extends ADForm {
     }
 
     // =========================================================================
-    // Anexos
+    // Attachments
     // =========================================================================
-    /** Criando: acumula pendente (anexa no Save). Editando demanda existente: anexa
-     *  direto no R_Request. (No modo view/conversa o drop-zone fica oculto → anexo vai pra iteração.) */
+    /** Creating: kept pending (attached on Save). Editing an existing request: attached
+     *  directly to R_Request. (In view mode the drop zone is hidden; attachments go to an update.) */
     private void onUploadToRequest(UploadEvent ue) {
         if (currentRequestId > 0) {
             try {
@@ -2803,15 +2800,15 @@ public class WRequestForm extends ADForm {
             renderReqPendingChips();
             count = pendingReqMedia.size();
         } else {
-            renderChips(reqAttachChips, MRequest.Table_ID, currentRequestId, editMode); // delete só em edição
+            renderChips(reqAttachChips, MRequest.Table_ID, currentRequestId, editMode); // delete only in edit mode
             MAttachment att = MAttachment.get(Env.getCtx(), MRequest.Table_ID, currentRequestId);
             count = att != null ? att.getEntryCount() : 0;
         }
-        // seção visível se criando, editando, ou se há anexos — evita espaço em branco
+        // section visible when creating, editing, or when there are attachments (avoids empty space)
         if (attachSection != null) attachSection.setVisible(isNew || editMode || count > 0);
     }
 
-    /** Renderiza chips clicáveis dos anexos de (tableId, recordId). */
+    /** Renders clickable chips for the attachments of (tableId, recordId). */
     private void renderChips(Div container, int tableId, int recordId, boolean allowDelete) {
         MAttachment att = MAttachment.get(Env.getCtx(), tableId, recordId);
         if (att == null || att.getEntryCount() == 0) return;
@@ -2868,9 +2865,9 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Pré-visualização/galeria inline dos anexos de (tableId, recordId): imagem/PDF
-     *  renderizam no próprio modal (Iframe), ◀▶ navega entre os anexos do registro,
-     *  "Baixar" pro arquivo atual. Tipos sem preview mostram fallback + baixar. */
+    /** Inline preview/gallery for the attachments of (tableId, recordId): images/PDFs render
+     *  inside the modal (Iframe), prev/next moves between the record's attachments, and
+     *  "Download" saves the current file. Types without preview show a fallback + download. */
     private void openAttachmentPreview(int tableId, int recordId, int startIdx) {
         MAttachment att = MAttachment.get(Env.getCtx(), tableId, recordId);
         if (att == null || att.getEntryCount() == 0) return;
@@ -2982,11 +2979,11 @@ public class WRequestForm extends ADForm {
         return null;
     }
 
-    // ---- Cascata da taxonomia (Tipo → Categoria → Grupo) via RequestTaxonomyResolver ----
+    // ---- Taxonomy cascade (Type -> Category -> Group) via RequestTaxonomyResolver ----
 
-    /** Repopula os ITENS do combo de Categoria para o tipo (reverse-maps full ficam intactos).
-     *  {@code keepCategoryId>0} entra por UNIÃO — preserva a categoria do registro ao editar,
-     *  mesmo fora da cascata (não orfana dado legado/prod). A seleção fica a cargo do caller. */
+    /** Repopulates the Category combo ITEMS for the type (full reverse maps stay intact).
+     *  {@code keepCategoryId>0} is added as a UNION, preserving the record's category when
+     *  editing even if outside the cascade (legacy data). Selection is left to the caller. */
     private void rebuildCategoryCombo(int typeId, int keepCategoryId) {
         if (categoryCombo == null) return;
         categoryCombo.getItems().clear();
@@ -2999,7 +2996,7 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Idem para Grupo, dado (tipo, categoria). {@code keepGroupId>0} entra por união. */
+    /** Same for Group, given (type, category). {@code keepGroupId>0} is added as a union. */
     private void rebuildGroupCombo(int typeId, int categoryId, int keepGroupId) {
         if (groupCombo == null) return;
         groupCombo.getItems().clear();
@@ -3012,7 +3009,7 @@ public class WRequestForm extends ADForm {
         }
     }
 
-    /** Tipo mudou (ON_SELECT do usuário): refiltra Categoria e Grupo, resetando as seleções à jusante. */
+    /** Type changed (user ON_SELECT): refilters Category and Group, resetting downstream selections. */
     private void onTypeChanged() {
         int typeId = typeByName.getOrDefault(valOf(typeCombo), 0);
         rebuildCategoryCombo(typeId, 0);
@@ -3021,7 +3018,7 @@ public class WRequestForm extends ADForm {
         groupCombo.setValue(""); groupCombo.setSelectedItem(null);
     }
 
-    /** Categoria mudou (ON_SELECT): refiltra Grupo pela co-relação (tipo, categoria). */
+    /** Category changed (ON_SELECT): refilters Group by the (type, category) relation. */
     private void onCategoryChanged() {
         int typeId = typeByName.getOrDefault(valOf(typeCombo), 0);
         int catId = categoryByName.getOrDefault(valOf(categoryCombo), 0);
@@ -3036,9 +3033,8 @@ public class WRequestForm extends ADForm {
     }
 
     private void selectListRow(int requestId) {
-        // O destaque da linha é aplicado por highlightCurrentRow() (chamado em
-        // onSelectRequest, que sempre segue estes call sites). No-op preservado
-        // pra não mexer nos chamadores.
+        // Row highlight is applied by highlightCurrentRow() (called from onSelectRequest,
+        // which always follows these call sites). Kept as a no-op to avoid touching callers.
     }
 
     private int defaultStatusId() {

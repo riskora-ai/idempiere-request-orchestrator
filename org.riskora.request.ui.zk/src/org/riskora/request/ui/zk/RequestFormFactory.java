@@ -6,9 +6,9 @@ import org.riskora.request.ui.zk.form.WRequestForm;
 import org.riskora.request.ui.zk.form.WRoutingEditorForm;
 
 /**
- * Abre a Central de Solicitações e o editor de roteamento. Aceita também os nomes de
- * classe antigos (de quando as telas moravam em {@code org.riskora.ui.zk}), que continuam
- * gravados no {@code AD_Form.ClassName} dos bancos existentes.
+ * Form factory for the request center and the routing editor. Also accepts the legacy
+ * class names (forms previously lived in {@code org.riskora.ui.zk}), which may still be
+ * stored in {@code AD_Form.ClassName} of existing databases.
  */
 public class RequestFormFactory implements IFormFactory {
 

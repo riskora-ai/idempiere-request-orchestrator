@@ -13,13 +13,13 @@ import org.riskora.request.spi.IRequestAIChooser;
 import org.riskora.request.spi.IRequestLLM;
 
 /**
- * Escolha por IA do plugin com um {@link IRequestLLM} falso: prompt/schema repassados ao LLM,
- * leitura da resposta (com fences), limiar de confiança, guardrail "id ∈ candidatos" e os
- * caminhos de "sem decisão" (sem LLM, LLM off, erro, lixo). Sem banco.
+ * AI choice with a fake {@link IRequestLLM}: prompt/schema passed to the LLM, reply parsing
+ * (including code fences), confidence threshold, the "id must be a candidate" guardrail and the
+ * no-decision paths (no LLM, LLM disabled, error, garbage). No database needed.
  */
 public class RequestAIChooserTest {
 
-    /** Chooser com LLM e limiar injetados (sem Service.locator nem SysConfig). */
+    /** Chooser with injected LLM and threshold (no Service.locator or SysConfig). */
     private static final class Chooser extends RequestAIChooser {
         final IRequestLLM llm;
         final double min;
@@ -28,7 +28,7 @@ public class RequestAIChooserTest {
         @Override protected double minConfidence(String featureTag, Properties ctx) { return min; }
     }
 
-    /** LLM falso: devolve um texto fixo e guarda o que recebeu. */
+    /** Fake LLM: returns a fixed text and records its inputs. */
     private static final class FakeLLM implements IRequestLLM {
         final String answer;
         String system, user, schema, feature;

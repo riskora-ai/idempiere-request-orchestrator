@@ -14,19 +14,17 @@ import org.riskora.request.expression.ExpressionNamespaces;
 import org.riskora.request.spi.IRequestExpressionEvaluator;
 
 /**
- * Avaliador JEXL padrão do orquestrador — o que faz condições de gatilho e regras
- * VALIDATE funcionarem quando o bundle roda sozinho num iDempiere limpo.
+ * Default JEXL evaluator of the orchestrator, so that trigger conditions and VALIDATE
+ * rules work on a plain iDempiere with only this bundle installed.
  *
- * <p>Registrado com {@code service.ranking=0}. Quando o {@code org.riskora.base} está
- * instalado, o {@code RequestExpressionProvider} dele (ranking 1, sobre o FormulaParser
- * com os namespaces math:/datas:/conform:) tem precedência e este fica inativo — o
- * comportamento na Riskora não muda.
+ * <p>Registered with {@code service.ranking=0}; a host platform can replace it by
+ * registering its own {@link IRequestExpressionEvaluator} with a higher ranking.
  *
- * <p>Mesma semântica do provider da Riskora para o que é comum: contexto = colunas do PO
- * de origem + variáveis extras; namespaces math:/datas: (grafia Math./Datas. aceita);
- * modo strict (variável inexistente = erro → condição falsa); sandbox RESTRICTED (sem
- * reflexão, só as classes dos namespaces liberadas); falha nunca derruba o registro de
- * origem. Só o conform: (dados da Riskora) fica de fora.
+ * <p>Semantics: the context holds the source PO's columns plus the extra variables;
+ * {@code math:}/{@code datas:} namespaces (the {@code Math.}/{@code Datas.} spelling is
+ * also accepted); strict mode (an undefined variable is an error, so the condition is
+ * false); RESTRICTED sandbox (no reflection, only the namespace classes are allowed).
+ * Evaluation failures never make the source record's save fail.
  */
 public class DefaultRequestExpressionEvaluator implements IRequestExpressionEvaluator {
 
@@ -36,8 +34,8 @@ public class DefaultRequestExpressionEvaluator implements IRequestExpressionEval
             .cache(256)
             .strict(true)
             .silent(false)
-            // math:/datas: (grafia Math./Datas. reescrita em eval) — mesmos namespaces do
-            // FormulaParser da Riskora; a sandbox RESTRICTED libera só essas classes.
+            // math:/datas: namespaces (Math./Datas. spelling is rewritten in eval); the
+            // RESTRICTED sandbox allows only these classes.
             .namespaces(ExpressionNamespaces.namespaces())
             .permissions(new JexlPermissions.ClassPermissions(
                     JexlPermissions.RESTRICTED, ExpressionNamespaces.classNames()))
@@ -46,7 +44,7 @@ public class DefaultRequestExpressionEvaluator implements IRequestExpressionEval
     @Override
     public boolean evaluateBoolean(PO source, String jexl, Map<String, Object> vars) {
         if (Util.isEmpty(jexl, true))
-            return true; // sem condição = sempre
+            return true; // no condition = always true
         try {
             return Boolean.TRUE.equals(eval(source, jexl, vars));
         } catch (Exception ex) {
@@ -73,7 +71,7 @@ public class DefaultRequestExpressionEvaluator implements IRequestExpressionEval
         return JEXL.createExpression(expr).evaluate(new MapContext(buildContext(source, vars)));
     }
 
-    /** Colunas do PO de origem + variáveis extras (as extras sobrescrevem). */
+    /** Source PO columns plus extra variables (extra variables take precedence). */
     static Map<String, Object> buildContext(PO src, Map<String, Object> vars) {
         Map<String, Object> ctx = new HashMap<>();
         if (src != null) {

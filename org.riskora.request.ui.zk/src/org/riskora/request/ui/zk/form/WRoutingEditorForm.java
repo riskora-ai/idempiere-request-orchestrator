@@ -47,19 +47,22 @@ import org.zkoss.zul.Vlayout;
 import org.zkoss.zul.Window;
 
 /**
- * Editor VISUAL do roteamento (MVP Fase 1 — read-only). Desenha a máquina de estados do
- * orquestrador: nós = {@code R_Status} (colunas do kanban), arestas = transições (rótulo = ação,
- * destino do {@code SET_STATUS}). Clicar numa aresta mostra os efeitos no painel lateral; os
- * gatilhos aparecem listados. Fonte: {@link RoutingGraphService} (as mesmas tabelas do grid AD).
- * SVG renderizado server-side + {@code Html}; clique wirado por {@code onBind} → {@code echoEvent}.
+ * Visual routing editor. Draws the orchestrator's state machine: nodes are {@code R_Status}
+ * records (kanban columns), edges are transitions (labeled with the action, pointing to the
+ * {@code SET_STATUS} target). Selecting an edge shows its effects in the side panel; triggers
+ * are listed there too. Data comes from {@link RoutingGraphService} (the same tables as the
+ * AD window).
+ *
+ * <p>The SVG is rendered server-side into an {@code Html} component; client interaction
+ * (click, drag, wheel) is wired in {@code onBind} and sent to the server via {@code zAu.send}.
  */
 public class WRoutingEditorForm extends ADForm {
 
     private static final long serialVersionUID = 1L;
     private static final CLogger log = CLogger.getCLogger(WRoutingEditorForm.class);
 
-    /** JS: no clique de [data-edge]/[data-trigger], envia o evento direto pro server via
-     *  {@code zAu.send} (mecanismo client→server idiomático do ZK; o dado vai no evento). */
+    /** Client-side wiring: clicks on [data-edge]/[data-trigger] elements, node-to-node drag and
+     *  wheel zoom are sent to the server as ZK events via {@code zAu.send}, with the ID as data. */
     private String graphWiring() {
         return "var h=this.$n(); var w=this; if(!h||h._rkGraphWired) return; h._rkGraphWired=1;"
           + "h.addEventListener('click',function(ev){"
@@ -68,7 +71,7 @@ public class WRoutingEditorForm extends ADForm {
           + "  if(t.getAttribute('data-edge')) zAu.send(new zk.Event(w,'onPickEdge',t.getAttribute('data-edge'),{toServer:true}));"
           + "  else if(t.getAttribute('data-trigger')) zAu.send(new zk.Event(w,'onPickTrigger',t.getAttribute('data-trigger'),{toServer:true}));"
           + "});"
-          // --- drag nó→nó: arrasta de um status pro outro pra criar transição ---
+          // --- drag from one status node to another to create a transition ---
           + "var drag=null;"
           + "function node(el){ while(el && el!==h && !(el.getAttribute&&el.getAttribute('data-node'))) el=el.parentNode; return (el&&el.getAttribute&&el.getAttribute('data-node'))?el:null; }"
           + "function toSvg(svg,ev){ var p=svg.createSVGPoint(); p.x=ev.clientX; p.y=ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }"
@@ -85,7 +88,7 @@ public class WRoutingEditorForm extends ADForm {
           + "  var tn=node(document.elementFromPoint(ev.clientX,ev.clientY));"
           + "  if(tn){ var to=tn.getAttribute('data-node'); if(to&&to!==d.from) zAu.send(new zk.Event(w,'onDrawEdge',d.from+':'+to,{toServer:true})); }"
           + "});"
-          // --- scroll = zoom (só sobre o diagrama; throttle leve pra não floodar o servidor) ---
+          // --- wheel = zoom (diagram only; throttled to avoid flooding the server) ---
           + "h.addEventListener('wheel',function(ev){ if(!h.querySelector('svg')) return; ev.preventDefault();"
           + "  var now=Date.now(); if(w._rkWheelTs&&now-w._rkWheelTs<55) return; w._rkWheelTs=now;"
           + "  zAu.send(new zk.Event(w,'onZoomWheel',ev.deltaY<0?1:-1,{toServer:true})); },{passive:false});";
@@ -96,15 +99,15 @@ public class WRoutingEditorForm extends ADForm {
     private Combobox typeCombo;
     private Checkbox inactiveChk;
     private boolean showInactive = false;
-    private Div effectMapBox; // container das linhas de mapa de campos (CREATE_RECORD/UPDATE_RECORD); null fora deles
+    private Div effectMapBox; // field-map rows container (CREATE_RECORD/UPDATE_RECORD only); null otherwise
     private final Map<Integer, Integer> typeCategory = new HashMap<>(); // R_RequestType_ID -> R_StatusCategory_ID
-    private int currentTypeId;           // 0 = GLOBAL (todos os tipos / R_RequestType_ID NULL)
-    private int globalCategoryId;        // categoria de status usada no modo Global
+    private int currentTypeId;           // 0 = global (transitions with R_RequestType_ID NULL)
+    private int globalCategoryId;        // status category used in global mode
     private RoutingGraph graph;
-    private double zoom = 1.0;           // escala do diagrama
+    private double zoom = 1.0;           // diagram scale
     private Label zoomLabel;
-    private final java.util.Set<Integer> hiddenStatus = new java.util.HashSet<>(); // status ocultos da view
-    private static final int AD_WINDOW_REQUEST_ROUTING = 1502327; // janela AD "Request Routing" (fallback)
+    private final java.util.Set<Integer> hiddenStatus = new java.util.HashSet<>(); // statuses hidden from the view
+    private static final int AD_WINDOW_REQUEST_ROUTING = 1502327; // "Request Routing" AD window
 
     @Override
     protected void initForm() {
@@ -114,11 +117,10 @@ public class WRoutingEditorForm extends ADForm {
         layout.setWidth("100%");
         layout.setHeight("100%");
 
-        // --- North: toolbar (flex-bar alinhado; botões consistentes) ---
+        // --- North: toolbar ---
         North north = new North();
         north.setBorder("none");
-        north.setSclass("rkr-req-north"); // zera o padding:16px do .z-north-body do tema (gap)
-        // estilo ghost compartilhado — mesma altura/aparência em todos os botões secundários
+        north.setSclass("rkr-req-north"); // removes the theme's 16px padding on .z-north-body
         final String btnGhost = "flex:none; white-space:nowrap; background:#FFFFFF; color:#475569; "
                 + "border:1px solid #CBD5E1; border-radius:8px; padding:7px 13px; font-size:12px; "
                 + "font-weight:600; cursor:pointer;";
@@ -134,7 +136,7 @@ public class WRoutingEditorForm extends ADForm {
         tl.setStyle("flex:none; font-size:12px; color:#94A3B8;");
         bar.appendChild(tl);
         typeCombo = new Combobox();
-        // NÃO setReadonly(true): ValidateReadonlyComponent descarta o onSelect de combo readonly
+        // Do NOT setReadonly(true): ValidateReadonlyComponent drops onSelect on read-only comboboxes
         typeCombo.setWidth("220px");
         typeCombo.setStyle("flex:none;");
         typeCombo.addEventListener(Events.ON_SELECT, e -> onTypeSelected());
@@ -157,9 +159,7 @@ public class WRoutingEditorForm extends ADForm {
         inactiveChk.setStyle("flex:none; white-space:nowrap; font-size:12px; color:#475569; margin-left:2px;");
         inactiveChk.addEventListener(Events.ON_CHECK, e -> { showInactive = inactiveChk.isChecked(); loadGraph(); });
         bar.appendChild(inactiveChk);
-        // (zoom saiu da barra → overlay flutuante sobre o diagrama, ver buildZoomOverlay)
         Div sp = new Div(); sp.setStyle("flex:1 1 auto; min-width:8px;"); bar.appendChild(sp);
-        // fallback pra janela AD (ajuste/conferência) — botão-ghost à direita, não link solto
         Button btnAd = new Button(RequestMsg.get("REQO_MapOpenAdWindow"));
         btnAd.setStyle(btnGhost);
         btnAd.setTooltiptext(RequestMsg.get("REQO_MapOpenAdWindowTip"));
@@ -168,14 +168,13 @@ public class WRoutingEditorForm extends ADForm {
         north.appendChild(bar);
         layout.appendChild(north);
 
-        // --- Center: grafo ---
+        // --- Center: graph ---
         Center center = new Center();
         center.setBorder("none");
-        // wrapper relativo: o diagrama rola por dentro e o overlay de zoom flutua por cima
+        // relative wrapper: the diagram scrolls inside it and the zoom overlay floats on top
         Div graphWrap = new Div();
         graphWrap.setStyle("position:relative; width:100%; height:100%; overflow:hidden;");
         graphHost = new Div();
-        // fundo mais limpo: branco com um grid pontilhado bem sutil (não "flat cinza")
         graphHost.setStyle("position:absolute; inset:0; overflow:auto; padding:20px; box-sizing:border-box; "
                 + "background-color:#FFFFFF; background-image:radial-gradient(#E6E9F0 1px, transparent 1px); "
                 + "background-size:22px 22px;");
@@ -184,20 +183,20 @@ public class WRoutingEditorForm extends ADForm {
         graphHost.addEventListener("onDrawEdge", e -> onDrawEdge(String.valueOf(e.getData())));
         graphHost.addEventListener("onZoomWheel", e -> zoomBy(toInt(e.getData()) > 0 ? 0.1 : -0.1));
         graphWrap.appendChild(graphHost);
-        graphWrap.appendChild(buildZoomOverlay()); // controles flutuantes discretos (bottom-right)
+        graphWrap.appendChild(buildZoomOverlay()); // floating zoom controls (bottom-right)
         center.appendChild(graphWrap);
         layout.appendChild(center);
 
-        // --- East: propriedades (redimensionável) ---
+        // --- East: properties panel (resizable) ---
         East east = new East();
         east.setWidth("360px");
         east.setBorder("none");
         east.setCollapsible(true);
-        east.setSplittable(true);  // arrasta a divisa diagrama ⇄ painel
+        east.setSplittable(true);  // lets the user resize the diagram/panel split
         east.setTitle(RequestMsg.get("REQO_MapProperties"));
         propsPanel = new Vlayout();
         propsPanel.setStyle("padding:14px; overflow:auto;");
-        // os cards de gatilho vivem no painel East → wirar o clique aqui também
+        // trigger cards live in the East panel, so their clicks are wired here as well
         propsPanel.addEventListener("onPickEdge", e -> showEdge(toInt(e.getData())));
         propsPanel.addEventListener("onPickTrigger", e -> showTrigger(toInt(e.getData())));
         east.appendChild(propsPanel);
@@ -213,7 +212,7 @@ public class WRoutingEditorForm extends ADForm {
     private void loadTypes() {
         typeCombo.getItems().clear();
         typeCategory.clear();
-        // 1ª opção = GLOBAL (a conf base do Riskora é global/sem tipo) → vira o DEFAULT
+        // first option is global (transitions without a request type); it is the default
         Comboitem gl = typeCombo.appendItem(RequestMsg.get("REQO_MapGlobalAllTypesItem"));
         gl.setValue(Integer.valueOf(0));
         List<org.compiere.model.PO> types = RoutingQueryService.requestTypes(Env.getAD_Client_ID(Env.getCtx()));
@@ -221,11 +220,11 @@ public class WRoutingEditorForm extends ADForm {
             int id = t.get_ID();
             int cat = t.get_ValueAsInt("R_StatusCategory_ID");
             typeCategory.put(id, cat);
-            if (globalCategoryId <= 0) globalCategoryId = cat; // categoria comum p/ o modo Global
+            if (globalCategoryId <= 0) globalCategoryId = cat; // global mode uses the first type's category
             Comboitem it = typeCombo.appendItem(t.get_ValueAsString("Name"));
             it.setValue(id);
         }
-        currentTypeId = 0;                 // default: Global
+        currentTypeId = 0;                 // default: global
         typeCombo.setSelectedItem(gl);
     }
 
@@ -233,7 +232,7 @@ public class WRoutingEditorForm extends ADForm {
         Comboitem it = typeCombo.getSelectedItem();
         if (it != null && it.getValue() != null) {
             currentTypeId = (Integer) it.getValue();
-            hiddenStatus.clear();          // reset do filtro de status ao trocar de escopo
+            hiddenStatus.clear();          // reset the status filter when the scope changes
             loadGraph();
         }
     }
@@ -249,7 +248,7 @@ public class WRoutingEditorForm extends ADForm {
         }
         try {
             RoutingGraph g = new RoutingGraphService().build(Env.getCtx(), cat, global ? 0 : currentTypeId, showInactive, null);
-            if (global) g.edges.removeIf(e -> e.typeId != 0); // modo Global = só transições sem tipo (R_RequestType_ID NULL)
+            if (global) g.edges.removeIf(e -> e.typeId != 0); // global mode: only transitions with R_RequestType_ID NULL
             graph = g;
         } catch (Exception ex) {
             log.warning("Failed to build the graph: " + ex.getMessage());
@@ -260,7 +259,7 @@ public class WRoutingEditorForm extends ADForm {
         renderDefaultProps();
     }
 
-    /** (Re)desenha o SVG do grafo atual com o zoom corrente — sem re-consultar o banco. */
+    /** Redraws the current graph at the current zoom without querying the database again. */
     private void paintGraph() {
         if (graph == null) return;
         graphHost.getChildren().clear();
@@ -274,8 +273,8 @@ public class WRoutingEditorForm extends ADForm {
         paintGraph();
     }
 
-    /** Controle de zoom FLUTUANTE discreto (pílula no canto inferior-direito do diagrama):
-     *  [−] [100%] [+] — frosted, sombra sutil; o % clicável restaura 100%. */
+    /** Floating zoom control in the bottom-right corner of the diagram: [−] [100%] [+].
+     *  Clicking the percentage resets the zoom to 100%. */
     private Div buildZoomOverlay() {
         Div ov = new Div();
         ov.setStyle("position:absolute; bottom:16px; right:16px; z-index:5; display:flex; align-items:center; "
@@ -305,11 +304,11 @@ public class WRoutingEditorForm extends ADForm {
         return b;
     }
 
-    /** Popup de checkboxes p/ escolher quais status aparecem (limpa a view). */
+    /** Popup with checkboxes to choose which statuses are shown. */
     private void showStatusFilter(Component anchor) {
         if (graph == null) return;
         org.zkoss.zul.Menupopup pop = new org.zkoss.zul.Menupopup();
-        // "Todos" — reexibe tudo de uma vez (limpa o filtro)
+        // "All" shows every status again (clears the filter)
         org.zkoss.zul.Menuitem all = new org.zkoss.zul.Menuitem(RequestMsg.get("REQO_MapAll"));
         all.setCheckmark(true);
         all.setAutocheck(true);
@@ -333,7 +332,7 @@ public class WRoutingEditorForm extends ADForm {
         pop.open(anchor, "after_start");
     }
 
-    /** Abre a janela AD nativa (fallback de conferência/ajuste). */
+    /** Opens the standard AD window. */
     private void openAdWindow(int adWindowId) {
         try {
             org.adempiere.webui.session.SessionManager.getAppDesktop().openWindow(adWindowId, w -> { });
@@ -343,12 +342,12 @@ public class WRoutingEditorForm extends ADForm {
         }
     }
 
-    // -------------------------------------------------------- edição (Fase 2)
+    // -------------------------------------------------------- editing
 
     private void showNewTransitionModal() { showNewTransitionModal(0, 0); }
 
-    /** Modal "+ Nova transição": De (status) · Ação · Para (status) → cria transição + SET_STATUS.
-     *  preFrom/preTo &gt; 0 pré-selecionam os combos (usado pelo drag nó→nó). */
+    /** "New transition" dialog: from status, action, to status; creates the transition and its
+     *  SET_STATUS effect. preFrom/preTo &gt; 0 preselect the combos (used by node-to-node drag). */
     private void showNewTransitionModal(int preFrom, int preTo) {
         if (graph == null || graph.nodes.isEmpty()) return;
         Window dlg = new Window();
@@ -397,7 +396,7 @@ public class WRoutingEditorForm extends ADForm {
 
     private Combobox statusCombo() {
         Combobox cb = new Combobox();
-        // NÃO setReadonly(true): o ValidateReadonlyComponent descarta o onSelect e a seleção não grava
+        // Do NOT setReadonly(true): ValidateReadonlyComponent drops onSelect and the selection is lost
         cb.setWidth("100%");
         for (RoutingGraph.Node n : graph.nodes) {
             Comboitem it = cb.appendItem(n.label);
@@ -408,7 +407,7 @@ public class WRoutingEditorForm extends ADForm {
 
     private int comboVal(Combobox cb) {
         Comboitem it = cb.getSelectedItem();
-        if (it == null) { // editável: casa pelo texto (rótulo) se não houver selectedItem
+        if (it == null) { // editable combo: match by label text when there is no selected item
             String v = cb.getValue();
             if (!Util.isEmpty(v, true))
                 for (Object o : cb.getItems()) {
@@ -436,7 +435,7 @@ public class WRoutingEditorForm extends ADForm {
         }
     }
 
-    /** Drag nó→nó: recebe "fromId:toId" do JS e abre o "+ Nova transição" pré-preenchido. */
+    /** Node-to-node drag: receives "fromId:toId" from the client and opens a prefilled "New transition" dialog. */
     private void onDrawEdge(String data) {
         if (Util.isEmpty(data, true) || !data.contains(":")) return;
         String[] p = data.split(":", 2);
@@ -444,7 +443,7 @@ public class WRoutingEditorForm extends ADForm {
         if (from > 0 && to > 0 && from != to) showNewTransitionModal(from, to);
     }
 
-    /** Cria a transição (do status, ação, tipo em vista) + um efeito SET_STATUS pro destino. */
+    /** Creates a transition (from status, action, current type) plus a SET_STATUS effect for the target. */
     private void createTransition(int fromStatus, String name, int toStatus) {
         if (fromStatus <= 0 || toStatus <= 0 || Util.isEmpty(name, true)) {
             Clients.showNotification(RequestMsg.get("REQO_MapFillFromActionTo"), "warning", null, null, 2500);
@@ -457,7 +456,7 @@ public class WRoutingEditorForm extends ADForm {
             Trx.run(trxName -> {
                 MRequestTransition t = new MRequestTransition(Env.getCtx(), 0, trxName);
                 t.setAD_Org_ID(0);
-                // currentTypeId==0 = GLOBAL → R_RequestType_ID NULL (vale p/ todos os tipos)
+                // typeId 0 = global: R_RequestType_ID NULL applies to all request types
                 if (typeId > 0) t.setR_RequestType_ID(typeId);
                 else t.set_ValueOfColumn("R_RequestType_ID", null);
                 t.setR_Status_ID(from);
@@ -493,11 +492,11 @@ public class WRoutingEditorForm extends ADForm {
     private static final int NW = 142, NH = 54, GAPX = 130, ROWY = 290, PADX = 40, SVGH = 620;
 
     private String renderSvg(RoutingGraph g) {
-        // layout: nós em linha por SeqNo (só os VISÍVEIS — status ocultos saem da view e fecham o gap)
+        // layout: visible nodes in a single row ordered by SeqNo; hidden statuses leave no gap
         List<RoutingGraph.Node> ns = new ArrayList<>();
         for (RoutingGraph.Node n : g.nodes) if (!hiddenStatus.contains(n.id)) ns.add(n);
         ns.sort((a, b) -> Integer.compare(a.seqNo, b.seqNo));
-        Map<Integer, Integer> xOf = new HashMap<>();   // statusId -> x (canto esq)
+        Map<Integer, Integer> xOf = new HashMap<>();   // statusId -> left x
         for (int i = 0; i < ns.size(); i++)
             xOf.put(ns.get(i).id, PADX + i * (NW + GAPX));
         int width = Math.max(600, PADX * 2 + ns.size() * (NW + GAPX));
@@ -510,31 +509,31 @@ public class WRoutingEditorForm extends ADForm {
         sb.append("<defs><marker id='arr' markerWidth='8' markerHeight='8' refX='7' refY='3' orient='auto'>"
                 + "<path d='M0,0 L7,3 L0,6 Z' fill='#64748B'/></marker></defs>");
 
-        // arestas
+        // edges
         int fAbove = 0, fBelow = 0;
         for (RoutingGraph.Edge e : g.edges) {
             Integer fx = xOf.get(e.fromStatus);
             Integer tx = xOf.get(e.toStatus);
-            String color = e.active ? effColor(e) : "#CBD5E1"; // inativa = cinza tracejado
-            if (fx == null) continue; // origem oculta/fora da categoria — pula
-            // vendo um tipo específico, transição sem tipo (global) é marcada p/ não confundir
+            String color = e.active ? effColor(e) : "#CBD5E1"; // inactive = gray, dashed
+            if (fx == null) continue; // source hidden or outside the category
+            // when a specific type is shown, global transitions are marked to tell them apart
             boolean markGlobal = currentTypeId > 0 && e.typeId == 0;
             if (e.toStatus == 0 || e.toStatus == e.fromStatus) {
-                // transição que não muda status: badge de auto-laço no nó
+                // transition that does not change the status: self-loop badge on the node
                 int cx = fx + NW / 2;
                 sb.append(arcSelf(cx, color, esc(nz(e.label)) + (markGlobal ? " ·" + RequestMsg.get("REQO_MapGlobalMark") : ""), e.transitionId, e.active));
                 continue;
             }
-            if (tx == null) continue; // destino oculto/fora da categoria → não desenha
+            if (tx == null) continue; // target hidden or outside the category
             boolean forward = tx > fx;
-            int span = Math.abs(tx - fx) / (NW + GAPX);          // nº de colunas saltadas
+            int span = Math.abs(tx - fx) / (NW + GAPX);          // number of columns skipped
             int level = (forward ? fAbove++ : fBelow++) % 6;
-            int lift = 48 + 30 * level + 10 * Math.max(0, span - 1); // arcos mais longos sobem mais
+            int lift = 48 + 30 * level + 10 * Math.max(0, span - 1); // longer arcs rise higher
             sb.append(arc(fx + NW / 2, tx + NW / 2, forward, lift, color,
                     esc(actionLabel(e)) + (markGlobal ? " ·" + RequestMsg.get("REQO_MapGlobalMark") : ""), e.transitionId, e.active));
         }
 
-        // nós (por cima das arestas) — data-node/cx/cy habilitam o drag nó→nó
+        // nodes, drawn over the edges; data-node/cx/cy enable node-to-node drag
         for (RoutingGraph.Node n : ns) {
             int x = xOf.get(n.id);
             int cx = x + NW / 2, cy = ROWY + NH / 2;
@@ -552,7 +551,7 @@ public class WRoutingEditorForm extends ADForm {
         return sb.toString();
     }
 
-    /** aresta curva fromX→toX (acima se forward), com rótulo e marcador; clicável. Inativa = tracejada. */
+    /** Curved, clickable edge fromX→toX (above the row if forward, below otherwise) with label and arrow. Dashed if inactive. */
     private String arc(int fromX, int toX, boolean forward, int lift, String color, String label, int transitionId, boolean active) {
         int y = ROWY + (forward ? 0 : NH);
         int ctrlY = forward ? (y - lift) : (y + lift);
@@ -572,7 +571,7 @@ public class WRoutingEditorForm extends ADForm {
         return s.toString();
     }
 
-    /** auto-laço (transição sem mudança de status) em cima do nó. Inativa = tracejada. */
+    /** Self-loop above the node (transition without a status change). Dashed if inactive. */
     private String arcSelf(int cx, String color, String label, int transitionId, boolean active) {
         int y = ROWY;
         String dash = active ? "" : " stroke-dasharray='6 4'";
@@ -593,7 +592,7 @@ public class WRoutingEditorForm extends ADForm {
         return !Util.isEmpty(e.label, true) ? e.label : nz(e.action);
     }
 
-    /** cor da aresta conforme o efeito "mais forte" (reatribui/cria/valida/muda). */
+    /** Edge color by the most significant effect: validate, create, reassign, otherwise status change. */
     private String effColor(RoutingGraph.Edge e) {
         boolean hasReassign = false, hasCreate = false, hasValidate = false;
         for (RoutingGraph.Eff ef : e.effects) {
@@ -601,10 +600,10 @@ public class WRoutingEditorForm extends ADForm {
             else if (ef.type != null && ef.type.startsWith("CREATE")) hasCreate = true;
             else if ("VALIDATE".equals(ef.type)) hasValidate = true;
         }
-        if (hasValidate) return "#B45309";   // âmbar (guard)
-        if (hasCreate) return "#0E7490";      // teal (cria)
-        if (hasReassign) return "#7C3AED";    // roxo (reatribui)
-        return "#64748B";                     // cinza (muda status)
+        if (hasValidate) return "#B45309";   // amber (guard)
+        if (hasCreate) return "#0E7490";      // teal (create)
+        if (hasReassign) return "#7C3AED";    // purple (reassign)
+        return "#64748B";                     // gray (status change)
     }
 
     // ------------------------------------------------------------- props panel
@@ -624,7 +623,7 @@ public class WRoutingEditorForm extends ADForm {
         propsPanel.appendChild(editBtn(RequestMsg.get("REQO_MapNewTriggerBtn"), "#fff", "#0E7490", "#A5F3FC", e -> showTriggerModal(0)));
     }
 
-    /** link "← Visão geral" no topo do painel de detalhe → volta pra lista de gatilhos. */
+    /** "← Overview" link at the top of the detail panel; returns to the trigger list. */
     private void addBackLink() {
         Label back = new Label(RequestMsg.get("REQO_MapOverview"));
         back.setStyle("font-size:11px; font-weight:700; color:var(--reqo-color-primary, var(--zk-color-primary)); cursor:pointer; margin-bottom:8px;");
@@ -683,7 +682,7 @@ public class WRoutingEditorForm extends ADForm {
         propsPanel.appendChild(editBtn(RequestMsg.get("REQO_MapAddEffect"), "#fff", "#0E7490", "#A5F3FC",
                 e -> showEffectModal(transitionId, 0)));
 
-        // --- ações da transição (Fase 2) ---
+        // --- transition actions ---
         propsPanel.appendChild(sectionTitle(RequestMsg.get("REQO_MapTransition")));
         Hlayout actions = new Hlayout();
         actions.setStyle("gap:6px; flex-wrap:wrap; margin-top:2px;");
@@ -696,7 +695,7 @@ public class WRoutingEditorForm extends ADForm {
         propsPanel.appendChild(actions);
     }
 
-    /** Link-texto clicável compacto (editar/remover de efeito). */
+    /** Compact clickable text link (edit/remove effect). */
     private Label linkLabel(String text, String color,
             org.zkoss.zk.ui.event.EventListener<org.zkoss.zk.ui.event.Event> onClick) {
         Label l = new Label(text);
@@ -705,7 +704,7 @@ public class WRoutingEditorForm extends ADForm {
         return l;
     }
 
-    /** Botãozinho do painel de edição (cores custom). */
+    /** Small button for the edit panel, with custom colors. */
     private Button editBtn(String label, String bg, String fg, String border,
             org.zkoss.zk.ui.event.EventListener<org.zkoss.zk.ui.event.Event> onClick) {
         Button b = new Button(label);
@@ -715,7 +714,7 @@ public class WRoutingEditorForm extends ADForm {
         return b;
     }
 
-    /** Modal "Editar destino": troca o status-alvo do efeito SET_STATUS da transição. */
+    /** "Edit target" dialog: changes the target status of the transition's SET_STATUS effect. */
     private void showEditTargetModal(RoutingGraph.Edge edge) {
         if (graph == null || graph.nodes.isEmpty()) return;
         Window dlg = new Window();
@@ -726,7 +725,7 @@ public class WRoutingEditorForm extends ADForm {
         Vlayout body = new Vlayout();
         body.setStyle("padding:16px; gap:2px;");
         Combobox toCb = statusCombo();
-        // pré-seleciona o destino atual
+        // preselect the current target
         for (Object o : toCb.getItems()) {
             Comboitem ci = (Comboitem) o;
             if (ci.getValue() != null && ((Integer) ci.getValue()).intValue() == edge.toStatus) { toCb.setSelectedItem(ci); break; }
@@ -749,7 +748,7 @@ public class WRoutingEditorForm extends ADForm {
         dlg.doModal();
     }
 
-    /** Troca o status-alvo do SET_STATUS (cria o efeito se não existir). */
+    /** Changes the SET_STATUS target status, creating the effect if it does not exist. */
     private void retargetTransition(RoutingGraph.Edge edge, int newStatus) {
         if (edge == null || newStatus <= 0) {
             Clients.showNotification(RequestMsg.get("REQO_MapChooseTarget"), "warning", null, null, 2500);
@@ -782,7 +781,7 @@ public class WRoutingEditorForm extends ADForm {
         }
     }
 
-    /** Ativa/desativa a transição (IsActive). Reflete no grafo (tracejada quando inativa + visível). */
+    /** Activates or deactivates the transition (IsActive). Inactive transitions are drawn dashed. */
     private void toggleTransition(int transitionId, boolean active) {
         if (transitionId <= 0) return;
         try {
@@ -791,7 +790,7 @@ public class WRoutingEditorForm extends ADForm {
                 t.setIsActive(active);
                 t.saveEx();
             });
-            if (!active && !showInactive) { showInactive = true; inactiveChk.setChecked(true); } // não some ao desativar
+            if (!active && !showInactive) { showInactive = true; inactiveChk.setChecked(true); } // keep it visible after deactivation
             loadGraph();
             Clients.showNotification(active ? RequestMsg.get("REQO_MapTransitionActivated") : RequestMsg.get("REQO_MapTransitionDeactivated"), "info", null, null, 2000);
         } catch (Exception ex) {
@@ -807,12 +806,12 @@ public class WRoutingEditorForm extends ADForm {
                 e -> { if (Messagebox.ON_OK.equals(e.getName())) deleteTransition(edge.transitionId); });
     }
 
-    /** Remove a transição + seus efeitos (hard delete; config, sem histórico). */
+    /** Deletes the transition and its effects (hard delete). */
     private void deleteTransition(int transitionId) {
         if (transitionId <= 0) return;
         try {
             Trx.run(trxName -> {
-                // mapas dos efeitos primeiro (FK no-action), depois efeitos, depois a transição
+                // delete field maps first (FK without cascade), then effects, then the transition
                 DB.executeUpdateEx("DELETE FROM RKR_Effect_FieldMap WHERE RKR_Request_Effect_ID IN "
                         + "(SELECT RKR_Request_Effect_ID FROM RKR_Request_Effect WHERE RKR_Request_Transition_ID=?)",
                         new Object[] { transitionId }, trxName);
@@ -844,8 +843,8 @@ public class WRoutingEditorForm extends ADForm {
         if (!Util.isEmpty(t.watchColumns, true)) propsPanel.appendChild(kv(RequestMsg.get("REQO_MapWatchesColumns"), t.watchColumns));
         if (!Util.isEmpty(t.condition, true)) propsPanel.appendChild(kv(RequestMsg.get("REQO_MapCondition"), t.condition));
         propsPanel.appendChild(kv(RequestMsg.get("REQO_MapFires"), t.effectId > 0 ? RequestMsg.get("REQO_MapEffect") : (t.transitionId > 0 ? RequestMsg.get("REQO_MapTransition") : "—")));
-        // ações de edição — Div flex-wrap (Hlayout não quebra linha; no East de 360px os 3 botões
-        // estouravam e o "Remover" ficava clipado/fora da área clicável)
+        // edit actions in a flex-wrap Div: Hlayout does not wrap, and in the 360px East panel
+        // the last button would be clipped out of the clickable area
         propsPanel.appendChild(sectionTitle(RequestMsg.get("REQO_MapEdit")));
         Div acts = new Div();
         acts.setStyle("display:flex; flex-wrap:wrap; gap:6px; margin-top:2px;");
@@ -865,11 +864,11 @@ public class WRoutingEditorForm extends ADForm {
         return nz(evt);
     }
 
-    /** Modal de gatilho (novo se triggerId<=0): evento + tabela observada + condição.
-     *  Ao criar, já cria um efeito VALIDATE placeholder linkado (configura depois em "Editar efeito disparado"). */
+    /** Trigger dialog (new if triggerId &lt;= 0): event, watched table and condition.
+     *  A new trigger also gets a linked placeholder VALIDATE effect, to be configured afterwards. */
     private void showTriggerModal(int triggerId) {
         String curName = "", curEvent = "AFTER_NEW", curWatch = "", curCond = "";
-        int curTable = 417; // R_Request default
+        int curTable = 417; // R_Request by default
         if (triggerId > 0) {
             PO tr = RoutingQueryService.loadTrigger(triggerId);
             if (tr != null) {
@@ -952,7 +951,7 @@ public class WRoutingEditorForm extends ADForm {
                 tr.set_ValueOfColumn("RKR_WatchColumns", w);
                 tr.set_ValueOfColumn("RKR_Condition", cond);
                 if (triggerId <= 0) {
-                    // efeito VALIDATE placeholder linkado (o user configura depois)
+                    // linked placeholder VALIDATE effect, configured later by the user
                     MRequestEffect ef = new MRequestEffect(Env.getCtx(), 0, trxName);
                     ef.setAD_Org_ID(0);
                     ef.set_ValueOfColumn("RKR_Request_Transition_ID", null);
@@ -1001,9 +1000,9 @@ public class WRoutingEditorForm extends ADForm {
         }
     }
 
-    // ---------------------------------------------------- editor de efeitos (Fase 2)
+    // ---------------------------------------------------- effect editor
 
-    /** Colunas editáveis de um efeito (limpas antes de aplicar as do tipo escolhido). */
+    /** Editable effect columns; cleared before applying the values of the chosen type. */
     private static final String[] EFFECT_EDIT_COLS = {
         "RKR_TargetScope", "R_Status_ID", "RKR_RoutingMode", "AD_Role_ID", "R_Group_ID",
         "RKR_NotifyChannel", "RKR_NotifyRecipient", "RKR_Message", "RKR_ValidateRule",
@@ -1016,8 +1015,8 @@ public class WRoutingEditorForm extends ADForm {
 
     private void showEffectModal(int transitionId, int effectId) { showEffectModal(transitionId, effectId, 0); }
 
-    /** Modal de efeito (novo se effectId<=0). Campos dinâmicos conforme o Tipo.
-     *  triggerId&gt;0 = efeito disparado por um gatilho (standalone, transição NULL). */
+    /** Effect dialog (new if effectId &lt;= 0); fields depend on the effect type.
+     *  triggerId &gt; 0 means an effect fired by a trigger (standalone, no transition). */
     private void showEffectModal(int transitionId, int effectId, int triggerId) {
         final Map<String, Object> cur = new HashMap<>();
         String curType = "SET_STATUS", curName = "";
@@ -1069,11 +1068,11 @@ public class WRoutingEditorForm extends ADForm {
         dlg.doModal();
     }
 
-    /** Monta os campos do efeito conforme o tipo, pré-preenchendo com os valores atuais. */
+    /** Builds the fields for the effect type, prefilled with the current values. */
     private void buildEffectFields(String type, Div box, Map<String, Component> fw, Map<String, Object> cur, int effectId) {
         box.getChildren().clear();
         fw.clear();
-        effectMapBox = null; // só CREATE_RECORD/UPDATE_RECORD reabilitam
+        effectMapBox = null; // set again only for CREATE_RECORD/UPDATE_RECORD
         if ("SET_STATUS".equals(type)) {
             addEnum(box, fw, "RKR_TargetScope", RequestMsg.get("REQO_MapScope"), cur, "CURRENT");
             addStatus(box, fw, "R_Status_ID", RequestMsg.get("REQO_MapTargetStatus"), cur);
@@ -1118,7 +1117,7 @@ public class WRoutingEditorForm extends ADForm {
         }
     }
 
-    /** Mini-editor do mapa de campos (X→Y): linhas [coluna alvo · origem · valor · ✕] + "+ campo". */
+    /** Field-map editor: rows of [target column, source kind, value, remove] plus an add-row button. */
     private void addFieldMapEditor(Div box, int effectId) {
         box.appendChild(new Html("<div style='font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;"
                 + "color:#0E7490;margin:12px 0 4px;'>" + esc(RequestMsg.get("REQO_MapFieldMapTitle")) + "</div>"));
@@ -1160,7 +1159,7 @@ public class WRoutingEditorForm extends ADForm {
         return row;
     }
 
-    /** Lê as linhas do mini-editor de mapa (ignora linhas sem coluna alvo). */
+    /** Reads the field-map rows, skipping rows without a target column. */
     private List<String[]> collectFieldMaps() {
         List<String[]> out = new ArrayList<>();
         if (effectMapBox == null) return out;
@@ -1176,7 +1175,7 @@ public class WRoutingEditorForm extends ADForm {
         return out;
     }
 
-    /** Substitui o mapa do efeito: apaga os existentes e insere os informados (SeqNo 10,20,...). */
+    /** Replaces the effect's field maps: deletes the existing ones and inserts the given ones (SeqNo 10, 20, ...). */
     private void saveFieldMaps(int effectId, List<String[]> maps, String trxName) {
         if (effectId <= 0) return;
         DB.executeUpdateEx("DELETE FROM RKR_Effect_FieldMap WHERE RKR_Request_Effect_ID=?", new Object[] { effectId }, trxName);
@@ -1203,11 +1202,11 @@ public class WRoutingEditorForm extends ADForm {
         try {
             final Map<String, Object> vals = new LinkedHashMap<>();
             for (Map.Entry<String, Component> en : fw.entrySet())
-                vals.put(en.getKey(), readWidget(en.getKey(), en.getValue())); // pode lançar (tabela inexistente)
+                vals.put(en.getKey(), readWidget(en.getKey(), en.getValue())); // may throw (unknown table)
             final List<String[]> maps = collectFieldMaps(); // {targetCol, kind, value}
             final String nm = Util.isEmpty(name, true) ? defaultEffectName(type, vals) : name.trim();
             final String ty = type;
-            final boolean standalone = triggerId > 0; // efeito disparado por gatilho: transição NULL
+            final boolean standalone = triggerId > 0; // trigger-fired effect: no transition
             Trx.run(trxName -> {
                 MRequestEffect ef = effectId > 0 ? new MRequestEffect(Env.getCtx(), effectId, trxName)
                                                  : new MRequestEffect(Env.getCtx(), 0, trxName);
@@ -1219,12 +1218,12 @@ public class WRoutingEditorForm extends ADForm {
                 }
                 ef.setRKR_EffectType(ty);
                 ef.setName(nm);
-                for (String c : EFFECT_EDIT_COLS) ef.set_ValueOfColumn(c, null); // zera stale (troca de tipo)
+                for (String c : EFFECT_EDIT_COLS) ef.set_ValueOfColumn(c, null); // clear stale values if the type changed
                 for (Map.Entry<String, Object> en : vals.entrySet())
                     if (en.getValue() != null) ef.set_ValueOfColumn(en.getKey(), en.getValue());
                 ef.saveEx();
-                saveFieldMaps(ef.get_ID(), maps, trxName); // substitui o mapa do efeito (delete+insert)
-                if (standalone && effectId <= 0) // novo efeito de gatilho → linka no gatilho
+                saveFieldMaps(ef.get_ID(), maps, trxName); // replaces the field maps (delete + insert)
+                if (standalone && effectId <= 0) // link a new trigger effect to its trigger
                     DB.executeUpdateEx("UPDATE RKR_Request_Trigger SET RKR_Request_Effect_ID=? WHERE RKR_Request_Trigger_ID=?",
                             new Object[] { ef.get_ID(), triggerId }, trxName);
             });
@@ -1274,7 +1273,7 @@ public class WRoutingEditorForm extends ADForm {
         return type;
     }
 
-    /** Lê o valor do widget pro column dado (combo de id → Integer, combo enum → código, textbox → String; tabela resolve nome→id). */
+    /** Reads a widget value for the given column: ID combo → Integer, list combo → code, textbox → String; table names are resolved to IDs. */
     private Object readWidget(String col, Component w) {
         boolean idCol = "R_Status_ID".equals(col) || "AD_Role_ID".equals(col) || "R_Group_ID".equals(col)
                 || "R_RequestType_ID".equals(col);
@@ -1298,7 +1297,7 @@ public class WRoutingEditorForm extends ADForm {
         return null;
     }
 
-    // --- builders de campo ---
+    // --- field builders ---
     private void addEnum(Div box, Map<String, Component> fw, String col, String label, Map<String, Object> cur, String def) {
         String current = asStr(cur.get(col));
         if (Util.isEmpty(current, true)) current = def;
@@ -1368,8 +1367,8 @@ public class WRoutingEditorForm extends ADForm {
         fw.put(col, tb);
     }
 
-    // --- combos de apoio ---
-    /** Combobox a partir da lista (AD_Ref_List) da coluna; value = código. */
+    // --- combo helpers ---
+    /** Combobox from the column's AD_Ref_List; item value is the list code. */
     private Combobox enumCombo(String columnName, String current) {
         Combobox cb = new Combobox();
         cb.setWidth("100%");
@@ -1390,10 +1389,9 @@ public class WRoutingEditorForm extends ADForm {
         }
         return cb;
     }
-    /** Combo genérico id→Name de uma tabela (bounded: AD_Role / R_Group), com opção vazia. */
-    /** Editor TableDir nativo do iDempiere (autocomplete + zoom) pra um lookup por ColumnName
-     *  (ex.: AD_Table_ID → busca em AD_Table) — à prova de typo, substitui o campo de texto livre.
-     *  Mesmo padrão dos forms Criar Análise / Consulta Avulsa (GridFieldVO + WebEditorFactory). */
+    /** ID→Name combobox for a small table (e.g. AD_Role, R_Group), with an empty option. */
+    /** Standard iDempiere TableDir editor (autocomplete + zoom) for a lookup by ColumnName
+     *  (e.g. AD_Table_ID looks up AD_Table), built via GridFieldVO + WebEditorFactory. */
     private WEditor createLookupEditor(String columnName, String label) {
         GridFieldVO vo = GridFieldVO.createParameter(Env.getCtx(), 0, 0, 0, 0,
                 columnName, label, DisplayType.TableDir, 0, false, false, null);
@@ -1426,8 +1424,8 @@ public class WRoutingEditorForm extends ADForm {
     }
     private String comboCode(Combobox cb) {
         Comboitem it = cb.getSelectedItem();
-        Object v = (it != null) ? it.getValue() : null; // Object intermediário: Comboitem.getValue() é <T> T e
-        return v != null ? v.toString() : "";           // String.valueOf infere char[] → CCE. Usar toString().
+        Object v = (it != null) ? it.getValue() : null; // keep as Object: Comboitem.getValue() is generic <T> T and
+        return v != null ? v.toString() : "";           // String.valueOf would infer char[] (ClassCastException).
     }
     private int comboId(Combobox cb) {
         Comboitem it = cb.getSelectedItem();
@@ -1439,7 +1437,7 @@ public class WRoutingEditorForm extends ADForm {
     }
     private static String asStr(Object o) { return o == null ? "" : String.valueOf(o); }
 
-    // -------------------------------------------------------------- helpers UI
+    // -------------------------------------------------------------- UI helpers
 
     private Html sectionTitle(String s) {
         return new Html("<div style='font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;"

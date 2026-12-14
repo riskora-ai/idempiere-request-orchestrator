@@ -48,47 +48,41 @@ import org.riskora.request.spi.RequestNotification;
 import org.riskora.request.i18n.RequestMsg;
 
 /**
- * Motor do orquestrador: interpreta a config declarativa em runtime.
+ * Orchestrator engine: interprets the declarative request configuration at runtime.
  *
- * <p>Dado (solicitação, código de ação), resolve a transição aplicável, roda
- * os guards (efeitos VALIDATE), aplica os efeitos em ordem (vocabulário fechado)
- * e registra a ação na timeline (R_RequestUpdate). Substitui a pilha de
- * processos "executar comando" por UM interpretador.
+ * <p>Given a request and an action code, resolves the applicable transition, runs
+ * its guards (VALIDATE effects), applies the remaining effects in sequence and
+ * records the action in the request timeline (R_RequestUpdate).
  *
- * <p>Stateful: instanciado por operação com (ctx, trxName) — segue a trx do
- * caller (o AD_Process), então tudo commita/rollbacka junto.
- *
- * <p>Fase 1 aplica SET_STATUS / REASSIGN / CREATE_CHILD / UPDATE_FIELD.
- * NOTIFY (Fase 3), GENERATE_DOC (Fase 4) e a avaliação de regra do VALIDATE
- * (Fase 2) são reconhecidos mas diferidos — não quebram a ação.
+ * <p>Stateful: create one instance per operation with (ctx, trxName). It joins the
+ * caller's transaction, so all effects commit or roll back together.
  */
 public class OrchestratorEngine {
 
     private static final CLogger log = CLogger.getCLogger(OrchestratorEngine.class);
 
     /**
-     * Guard anti-reentrância das automações aninhadas: quando um efeito
-     * {@code CREATE_RECORD} com {@code RKR_LinkMode=NATIVE_SOURCE} cria o alvo
-     * (ex.: solicitação Comercial → cria lead), o save do alvo é feito com este
-     * flag LIGADO para que o {@code RequestTriggerEventHandler} PULE os gatilhos
-     * disparados por esse save (ex.: lead→solicitação) — evita a solicitação
-     * duplicada do par lead↔solicitação. É a origem que vira o vínculo.
+     * Re-entrancy guard for nested automations. When a {@code CREATE_RECORD} effect with
+     * {@code RKR_LinkMode=NATIVE_SOURCE} creates its target (e.g. a request creating a
+     * lead), the target is saved with this flag set so that {@code RequestTriggerEventHandler}
+     * skips the triggers fired by that save (e.g. lead creates request). This prevents a
+     * duplicate record of the pair; the source record becomes the link instead.
      */
     public static final ThreadLocal<Boolean> SUPPRESS_CASCADE = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
-    /** Profundidade máxima de ações encadeadas (RUN_ACTION → ação → RUN_ACTION ...). */
+    /** Maximum depth of chained actions (RUN_ACTION, action, RUN_ACTION, ...). */
     public static final int MAX_ACTION_DEPTH = 5;
 
-    /** Pilha "R_Request_ID:ActionCode" das ações em execução na thread (anti-ciclo/profundidade). */
+    /** Stack of "R_Request_ID:ActionCode" entries running on this thread (cycle and depth detection). */
     private static final ThreadLocal<Deque<String>> ACTION_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
-    // Vínculo pai/filha = campo NATIVO R_Request.R_RequestRelated_ID ("Master Issue"):
-    // filha.R_RequestRelated_ID = pai (mesma direção do helper nativo de "criar a partir de").
+    // Parent/child link uses the native R_Request.R_RequestRelated_ID ("Master Issue"):
+    // child.R_RequestRelated_ID = parent.
 
     private final Properties ctx;
     private final String trxName;
-    // notificações do efeito NOTIFY são colhidas aqui e disparadas APÓS o commit
-    // (Trx.afterCommit) — nunca segurar a trx da ação durante o SMTP (freeze de prod).
+    // NOTIFY notifications are collected here and sent after commit (Trx.afterCommit),
+    // so the action's transaction is never held open during SMTP delivery.
     private final List<RequestNotification> pendingNotifications = new ArrayList<>();
 
     public OrchestratorEngine(Properties ctx, String trxName) {
@@ -97,14 +91,14 @@ public class OrchestratorEngine {
     }
 
     /**
-     * Executa a ação {@code actionCode} sobre a solicitação {@code R_Request_ID}.
+     * Executes action {@code actionCode} on request {@code R_Request_ID}.
      *
-     * @throws AdempiereException se a solicitação não existe, a ação não está
-     *         disponível para o estado atual, ou um guard VALIDATE falha.
+     * @throws AdempiereException if the request does not exist, the action is not
+     *         available for its current status, or a VALIDATE guard fails.
      */
     public ActionResult executeAction(int R_Request_ID, String actionCode, ActionInput input) {
-        // pilha de ações em andamento nesta thread (RUN_ACTION encadeia ações em outras solicitações):
-        // protege contra ciclo (mesmo par solicitação+ação) e cadeia profunda demais
+        // RUN_ACTION can chain actions on other requests: reject cycles (same request+action)
+        // and chains deeper than MAX_ACTION_DEPTH
         Deque<String> stack = ACTION_STACK.get();
         String key = R_Request_ID + ":" + actionCode;
         if (stack.contains(key))
@@ -121,7 +115,7 @@ public class OrchestratorEngine {
         }
     }
 
-    /** Ação (solicitação+código) já em execução nesta thread, ou cadeia no limite? (RUN_ACTION pula). */
+    /** Reason why RUN_ACTION must skip this request+action (cycle or depth limit), or null if allowed. */
     static String chainBlockReason(int R_Request_ID, String actionCode) {
         Deque<String> stack = ACTION_STACK.get();
         if (stack.contains(R_Request_ID + ":" + actionCode))
@@ -149,15 +143,15 @@ public class OrchestratorEngine {
                 .setOrderBy("SeqNo")
                 .list();
 
-        // 1) Guards (VALIDATE) primeiro — abortam antes de qualquer efeito mutante.
+        // 1) Guards (VALIDATE) first: they abort before any mutating effect runs.
         for (MRequestEffect ef : effects) {
             if (X_RKR_Request_Effect.RKR_EFFECTTYPE_Validate.equals(ef.getRKR_EffectType()))
                 runGuard(req, ef);
         }
 
-        // 2) Efeitos mutantes, em ordem.
+        // 2) Mutating effects, in sequence.
         int childId = 0;
-        int createdTableId = 0, createdRecordId = 0; // Fase D: último registro criado = alvo de navegação
+        int createdTableId = 0, createdRecordId = 0; // last created record = navigation target
         for (MRequestEffect ef : effects) {
             String type = ef.getRKR_EffectType();
             if (type == null)
@@ -190,14 +184,14 @@ public class OrchestratorEngine {
                     applyNotify(req, ef, tr, input);
                     break;
                 case MRequestEffect.EFFECTTYPE_RunAction:
-                    // grava o estado atual antes: os guards do alvo (ex.: NO_OPEN_CHILDREN da mãe)
-                    // precisam enxergar esta solicitação já no status novo
+                    // save first: the target's guards (e.g. the parent's NO_OPEN_CHILDREN)
+                    // must see this request in its new status
                     req.saveEx();
                     runAction(req, ef, false);
-                    req.load(trxName); // o alvo pode ter mexido nesta (ex.: SET_STATUS CHILD)
+                    req.load(trxName); // the target action may have changed this request (e.g. SET_STATUS CHILD)
                     break;
                 case X_RKR_Request_Effect.RKR_EFFECTTYPE_Validate:
-                    break; // já tratado nos guards
+                    break; // already handled as a guard
                 default:
                     log.warning("Unknown effect type: " + type);
             }
@@ -205,22 +199,23 @@ public class OrchestratorEngine {
 
         req.saveEx();
         appendTimeline(req, tr, input, childId);
-        flushNotifications(); // dispara após o commit (ou já, se autocommit)
+        flushNotifications(); // sent after commit (immediately when there is no trx)
 
         return ActionResult.ok(RequestMsg.get("REQO_ActionExecuted", tr.getName()), childId)
 
                 .withCreated(createdTableId, createdRecordId);
     }
 
-    /** Guard (VALIDATE): avalia a regra ANTES dos efeitos mutantes; se reprovar, lança
-     *  AdempiereException e aborta a ação. Guards NOMEADOS são nativos/neutros; regras
-     *  ricas vão pro SPI {@link IRequestGuard} (FormulaParser etc.), se registrado. */
+    /** Guard (VALIDATE): evaluates the rule before the mutating effects and throws
+     *  AdempiereException to abort the action if it fails. Named rules are built in; any
+     *  other rule is a JEXL expression handled by {@link IRequestGuard} if registered,
+     *  otherwise by {@link IRequestExpressionEvaluator}. */
     private void runGuard(MRequest req, MRequestEffect ef) {
         String rule = ef.getRKR_ValidateRule();
         if (Util.isEmpty(rule, true))
             return;
         String r = rule.trim();
-        String block = null; // null = OK; !=null = mensagem de bloqueio
+        String block = null; // null = pass; otherwise the blocking message
 
         if ("HAS_RESPONSIBLE".equalsIgnoreCase(r)) {
             if (req.getSalesRep_ID() <= 0)
@@ -236,11 +231,11 @@ public class OrchestratorEngine {
         } else if (r.length() > 13 && "NO_DUPLICATE:".equalsIgnoreCase(r.substring(0, 13))) {
             block = checkNoDuplicate(req, r.substring(13), trxName);
         } else {
-            // regra não-nomeada → EXPRESSÃO JEXL que DEVE valer p/ permitir a ação.
-            // 1) SPI dedicado IRequestGuard (se registrado → devolve mensagem de bloqueio própria);
-            // 2) senão IRequestExpressionEvaluator (JEXL via FormulaParser, JÁ registrado):
-            //    TRUE = passa · FALSE = bloqueia · null (erro de avaliação) = fail-safe, não bloqueia;
-            // 3) sem nenhum dos dois → ignora com warning (fail-safe; nunca trava a ação).
+            // Unnamed rule: a JEXL expression that must hold for the action to proceed.
+            // 1) IRequestGuard SPI, if registered (returns its own blocking message);
+            // 2) otherwise IRequestExpressionEvaluator: true = pass, false = block,
+            //    null (evaluation error) = fail-safe, does not block;
+            // 3) neither available: ignored with a warning (never blocks the action).
             IRequestGuard guard = locateGuard();
             if (guard != null) {
                 block = guard.evaluate(req.get_ID(), r, ctx, trxName);
@@ -253,7 +248,7 @@ public class OrchestratorEngine {
                     return;
                 }
                 Object res = ev.evaluate(req, r, new HashMap<>());
-                if (res == null) { // erro/ausência de avaliação → fail-safe: não bloqueia
+                if (res == null) { // evaluation error: fail-safe, does not block
                     log.warning("VALIDATE: expression could not be evaluated (ignored, does not block): " + r);
                     return;
                 }
@@ -261,14 +256,13 @@ public class OrchestratorEngine {
                         : "true".equalsIgnoreCase(String.valueOf(res).trim())
                         || "Y".equalsIgnoreCase(String.valueOf(res).trim());
                 if (ok)
-                    return; // condição satisfeita → ação permitida
+                    return;
                 block = RequestMsg.get("REQO_GuardConditionFailed", r);
             }
         }
 
         if (block != null) {
-            // mensagem de bloqueio: prefere a dedicada RKR_ValidateMessage (o editor grava ali —
-            // "Mensagem de bloqueio"), cai pra RKR_Message (compat) e por fim o texto padrão.
+            // Blocking message: RKR_ValidateMessage, then RKR_Message (legacy), then the default text.
             String vmsg = ef.get_ValueAsString("RKR_ValidateMessage");
             String msg = !Util.isEmpty(vmsg, true) ? vmsg
                     : !Util.isEmpty(ef.getRKR_Message(), true) ? ef.getRKR_Message()
@@ -277,8 +271,8 @@ public class OrchestratorEngine {
         }
     }
 
-    /** Tem alguma filha BLOQUEANTE com status ainda ABERTO (R_Status.IsOpen)? Sucessoras não
-     *  seguram a mãe (a Lead encerra com o Orçamento em andamento). Sem tipo = bloqueante. */
+    /** True if a blocking child is still in an open status (R_Status.IsOpen). Successor children
+     *  do not hold the parent back; children without a relation type count as blocking. */
     private boolean hasOpenChildren(MRequest req) {
         return new Query(ctx, MRequest.Table_Name,
                 "R_RequestRelated_ID=? AND IsActive='Y' AND COALESCE(RKR_RelationType,'B')='B' AND R_Status_ID IN "
@@ -287,14 +281,13 @@ public class OrchestratorEngine {
     }
 
     /**
-     * Guard {@code NO_DUPLICATE:col1,col2,...} — bloqueia se já existe OUTRO registro ATIVO
-     * com a mesma chave (as colunas dadas), excluindo o próprio. GENÉRICO: consulta a PRÓPRIA
-     * tabela da origem (não só R_Request), então vale pra anti-duplicação de qualquer tabela
-     * configurada num gatilho. Em tabelas com {@code R_Status_ID} (R_Request), restringe aos
-     * status NÃO-encerrados (dá pra recriar se a anterior foi fechada); nas demais, só IsActive.
-     * Estático e sobre {@link PO} cru (pode ainda não estar salvo).
+     * Guard {@code NO_DUPLICATE:col1,col2,...}: blocks if another active record with the same
+     * values in the given columns exists, excluding the record itself. Queries the source's own
+     * table, so it works for any table configured in a trigger. On tables with
+     * {@code R_Status_ID} only non-closed statuses count (a record can be recreated once the
+     * previous one is closed); otherwise only IsActive is checked. Works on an unsaved {@link PO}.
      *
-     * @return mensagem de bloqueio se achar duplicata; {@code null} se OK
+     * @return blocking message if a duplicate is found; {@code null} otherwise
      */
     static String checkNoDuplicate(PO src, String spec, String trxName) {
         if (src == null || Util.isEmpty(spec, true))
@@ -306,7 +299,7 @@ public class OrchestratorEngine {
         String keyCol = (keys != null && keys.length == 1) ? keys[0] : null;
 
         StringBuilder where = new StringBuilder(hasActive ? "IsActive='Y'" : "1=1");
-        if (hasStatus) // tabelas com status: só duplica entre status NÃO-encerrados
+        if (hasStatus)
             where.append(" AND R_Status_ID IN (SELECT R_Status_ID FROM R_Status WHERE COALESCE(IsClosed,'N')='N')");
         java.util.List<Object> params = new java.util.ArrayList<>();
         int selfId = src.get_ID();
@@ -319,7 +312,7 @@ public class OrchestratorEngine {
             String col = raw.trim();
             if (col.isEmpty())
                 continue;
-            if (!col.matches("[A-Za-z0-9_]+")) { // só identificadores — config é de admin, mas defende SQLi
+            if (!col.matches("[A-Za-z0-9_]+")) { // identifiers only (SQL injection defense)
                 log.warning("NO_DUPLICATE: invalid column ignored: " + col);
                 continue;
             }
@@ -333,18 +326,18 @@ public class OrchestratorEngine {
             keyCount++;
         }
         if (keyCount == 0)
-            return null; // sem chave = não há o que deduplicar
+            return null;
         int n = new Query(src.getCtx(), src.get_TableName(), where.toString(), trxName)
                 .setParameters(params.toArray()).count();
         return n > 0 ? RequestMsg.get("REQO_GuardDuplicate") : null;
     }
 
     /**
-     * Avalia um guard NOMEADO contra um {@link PO} cru (contexto de gatilho — ex.:
-     * {@code BEFORE_NEW}, registro ainda não salvo). Suporta {@code NO_DUPLICATE:cols}
-     * e {@code FIELD_SET:col}. Regras JEXL ficam pro SPI em contexto de transição.
+     * Evaluates a named guard against a plain {@link PO} in trigger context (e.g.
+     * {@code BEFORE_NEW}, record not saved yet). Supports {@code NO_DUPLICATE:cols} and
+     * {@code FIELD_SET:col}; any other rule is a no-op here.
      *
-     * @return mensagem de bloqueio se reprovar; {@code null} se OK
+     * @return blocking message if the guard fails; {@code null} otherwise
      */
     public static String evalGuardOnPO(PO src, String rule, String trxName) {
         if (src == null || Util.isEmpty(rule, true))
@@ -358,7 +351,7 @@ public class OrchestratorEngine {
             if (v == null || Util.isEmpty(String.valueOf(v), true))
                 return RequestMsg.get("REQO_GuardFieldRequired", col);
         }
-        return null; // regra não-nomeada em contexto de PO cru: no-op seguro
+        return null;
     }
 
     private IRequestGuard locateGuard() {
@@ -382,7 +375,7 @@ public class OrchestratorEngine {
             scope = X_RKR_Request_Effect.RKR_TARGETSCOPE_Current;
         switch (scope) {
             case X_RKR_Request_Effect.RKR_TARGETSCOPE_Current:
-                current.setR_Status_ID(statusId); // salvo no fim de executeAction
+                current.setR_Status_ID(statusId); // saved at the end of executeAction
                 break;
             case X_RKR_Request_Effect.RKR_TARGETSCOPE_Parent:
                 int parentId = current.getR_RequestRelated_ID();
@@ -408,11 +401,11 @@ public class OrchestratorEngine {
     }
 
     private void applyReassign(MRequest target, MRequestEffect ef, ActionInput input) {
-        int userId = input.getRouteUserId(); // destino de responsável vem do runtime
+        int userId = input.getRouteUserId(); // the responsible user only comes from runtime input
         int groupId = ef.getR_Group_ID() > 0 ? ef.getR_Group_ID() : input.getRouteGroupId();
         int categoryId = ef.getR_Category_ID() > 0 ? ef.getR_Category_ID() : input.getRouteCategoryId();
         int roleId = ef.getAD_Role_ID() > 0 ? ef.getAD_Role_ID() : input.getRouteRoleId();
-        // roteamento automático no pool (papel) quando o modo pede e não veio usuário fixo do runtime
+        // no explicit user: pick one from the role's pool when the routing mode asks for it
         if (userId <= 0 && roleId > 0) {
             String rm = ef.getRKR_RoutingMode();
             if ("ROUND_ROBIN".equals(rm) || "AI".equals(rm)) {
@@ -442,13 +435,13 @@ public class OrchestratorEngine {
     private int applyCreateChild(MRequest parent, MRequestEffect ef, ActionInput input) {
         MRequest child = new MRequest(ctx, 0, trxName);
         child.setAD_Org_ID(parent.getAD_Org_ID());
-        // tipo da filha: o do efeito (ex.: Lead gera Orçamento) ou, se vazio, o da mãe (histórico)
+        // child type: the effect's, or the parent's when not set
         int childType = ef.getChildRequestType_ID();
         child.setR_RequestType_ID(childType > 0 ? childType : parent.getR_RequestType_ID());
-        // vínculo: bloqueante (mãe espera) ou sucessora (mãe passa o bastão)
+        // relation: blocking (parent waits for the child) or successor (parent hands over)
         if (child.get_ColumnIndex(MRequestEffect.COLUMNNAME_RKR_RelationType) >= 0)
             child.set_ValueOfColumn(MRequestEffect.COLUMNNAME_RKR_RelationType, ef.getRelationType());
-        // herança do documento vinculado (ex.: o Planilhamento nasce apontando pro mesmo orçamento)
+        // optionally inherit the parent's linked document (AD_Table_ID/Record_ID)
         if (ef.isInheritRecord() && parent.getAD_Table_ID() > 0 && parent.getRecord_ID() > 0) {
             child.setAD_Table_ID(parent.getAD_Table_ID());
             child.setRecord_ID(parent.getRecord_ID());
@@ -460,7 +453,7 @@ public class OrchestratorEngine {
         int userId = input.getRouteUserId();
         int groupId = ef.getR_Group_ID() > 0 ? ef.getR_Group_ID() : input.getRouteGroupId();
         int categoryId = ef.getR_Category_ID() > 0 ? ef.getR_Category_ID() : input.getRouteCategoryId();
-        // SalesRep_ID é NOT NULL no R_Request: destino roteado, senão herda o dono da mãe
+        // R_Request.SalesRep_ID is mandatory: routed user, otherwise the parent's
         child.setSalesRep_ID(userId > 0 ? userId : parent.getSalesRep_ID());
         if (groupId > 0)
             child.setR_Group_ID(groupId);
@@ -487,21 +480,21 @@ public class OrchestratorEngine {
     }
 
     // ---------------------------------------------------------------------
-    // CREATE_RECORD (Fase B) — efeito genérico cross-entity
+    // CREATE_RECORD: creates a record in any table
     // ---------------------------------------------------------------------
 
-    /** Entrada p/ o trigger handler: carrega o efeito por ID e cria o registro. */
+    /** Trigger handler entry point: loads the effect by ID and creates the record. */
     public int createRecord(PO source, int effectId) {
         return createRecord(source, new MRequestEffect(ctx, effectId, trxName));
     }
 
     /**
-     * CREATE_RECORD — cria um registro de QUALQUER AD_Table ({@code RKR_Target_Table_ID})
-     * aplicando o mapa de campos ({@code RKR_Effect_FieldMap}) + link-back
-     * ({@code RKR_LinkMode}). Neutro: manipula o alvo via API genérica de PO. A FONTE é o
-     * registro de origem (request atual numa transição, ou o PO do gatilho).
+     * CREATE_RECORD: creates a record in any table ({@code RKR_Target_Table_ID}) through
+     * the generic PO API, applying the field map ({@code RKR_Effect_FieldMap}) and the
+     * link-back ({@code RKR_LinkMode}). The source is the current request in a transition,
+     * or the triggering PO in a trigger.
      *
-     * @return PK do registro criado, ou 0
+     * @return ID of the created record, or 0
      */
     public int createRecord(PO source, MRequestEffect ef) {
         int targetTableId = ef.get_ValueAsInt("RKR_Target_Table_ID");
@@ -521,16 +514,16 @@ public class OrchestratorEngine {
         applyFieldMap(target, source, ef.get_ID());
         applyLinkBack(target, source, ef);
 
-        // rede de segurança: R_Request.SalesRep_ID é NOT NULL
+        // fallback for mandatory SalesRep_ID (e.g. R_Request)
         if (target.get_ColumnIndex("SalesRep_ID") >= 0 && target.get_ValueAsInt("SalesRep_ID") <= 0) {
             int sr = (source != null && source.get_ColumnIndex("SalesRep_ID") >= 0)
                     ? source.get_ValueAsInt("SalesRep_ID") : 0;
             target.set_ValueOfColumn("SalesRep_ID", sr > 0 ? sr : Env.getAD_User_ID(ctx));
         }
 
-        // NATIVE_SOURCE: a ORIGEM vira o vínculo do alvo criado (ex.: a solicitação Comercial
-        // "aponta" pro lead criado). Suprime automações aninhadas durante o save do alvo pra
-        // criar o lead NÃO re-disparar lead→solicitação (anti-duplicação do par).
+        // NATIVE_SOURCE: the source record is linked to the created target. Nested triggers are
+        // suppressed while saving the target, so its own triggers do not create a duplicate
+        // source (see SUPPRESS_CASCADE).
         boolean linkSource = "NATIVE_SOURCE".equals(ef.get_ValueAsString("RKR_LinkMode"));
         if (linkSource) {
             Boolean prev = SUPPRESS_CASCADE.get();
@@ -542,8 +535,8 @@ public class OrchestratorEngine {
         }
         int targetId = target.get_ID();
 
-        // Link-back na ORIGEM: source.(AD_Table_ID, Record_ID) → alvo criado. SQL direto (sem
-        // re-disparar evento de modelo na origem, que está no meio do próprio AFTER_NEW).
+        // Link-back on the source: source.(AD_Table_ID, Record_ID) = created target. Uses plain SQL
+        // to avoid firing model events on the source, which may be inside its own AFTER_NEW.
         if (linkSource && source != null
                 && source.get_ColumnIndex("AD_Table_ID") >= 0 && source.get_ColumnIndex("Record_ID") >= 0) {
             String srcTable = MTable.get(ctx, source.get_Table_ID()).getTableName();
@@ -556,20 +549,21 @@ public class OrchestratorEngine {
     }
 
     // ---------------------------------------------------------------------
-    // UPDATE_RECORD (Fase C) — atualiza registro(s) de outra tabela
+    // UPDATE_RECORD: updates records in any table
     // ---------------------------------------------------------------------
 
-    /** Entrada p/ o trigger handler: carrega o efeito por ID e atualiza o(s) registro(s). */
+    /** Trigger handler entry point: loads the effect by ID and updates the target records. */
     public int updateRecord(PO source, int effectId) {
         return updateRecord(source, new MRequestEffect(ctx, effectId, trxName));
     }
 
     /**
-     * UPDATE_RECORD — localiza registro(s) da tabela {@code RKR_Target_Table_ID} via
-     * {@code RKR_TargetLocator} (WHERE com tokens {@code @coluna@} da origem) e aplica o mapa
-     * de campos + link-back em cada um. Generaliza UPDATE_FIELD (que só mexe no request).
+     * UPDATE_RECORD: finds records of table {@code RKR_Target_Table_ID} using
+     * {@code RKR_TargetLocator} (a WHERE clause with {@code @column@} tokens read from the
+     * source) and applies the field map and link-back to each. Generalizes UPDATE_FIELD,
+     * which only changes the current request.
      *
-     * @return quantos registros foram atualizados
+     * @return number of records updated
      */
     public int updateRecord(PO source, MRequestEffect ef) {
         int targetTableId = ef.get_ValueAsInt("RKR_Target_Table_ID");
@@ -585,7 +579,7 @@ public class OrchestratorEngine {
         String where = resolveLocatorTokens(locator, source, params);
         List<PO> targets = new Query(ctx, table.getTableName(), where, trxName)
                 .setParameters(params.toArray()).list();
-        String note = ef.get_ValueAsString("RKR_Message"); // nota opcional na timeline do alvo
+        String note = ef.get_ValueAsString("RKR_Message"); // optional note on the target's timeline
         int count = 0;
         for (PO target : targets) {
             applyFieldMap(target, source, ef.get_ID());
@@ -600,31 +594,32 @@ public class OrchestratorEngine {
     }
 
     // ---------------------------------------------------------------------
-    // RUN_ACTION — executa uma ação (transição) em outra(s) solicitação(ões)
+    // RUN_ACTION: runs an action (transition) on other requests
     // ---------------------------------------------------------------------
 
-    /** Entrada p/ o trigger handler: documento (ou solicitação) salvo dispara ação nas solicitações alvo. */
+    /** Trigger handler entry point: a saved document or request runs an action on the target requests. */
     public int runActionFromTrigger(PO source, int effectId) {
         return runAction(source, new MRequestEffect(ctx, effectId, trxName), true);
     }
 
     /**
-     * RUN_ACTION — roda a ação {@code RKR_TargetActionCode} em cada solicitação alvo, passando
-     * pelos guards e efeitos DELA (via {@link #executeAction}). Alvos pelo escopo:
+     * RUN_ACTION: runs action {@code RKR_TargetActionCode} on each target request, through
+     * that request's own guards and effects (via {@link #executeAction}). Targets by scope:
      * <ul>
-     *   <li>{@code PARENT}/{@code CHILD} — mãe/filhas da solicitação de origem;</li>
-     *   <li>{@code LINKED} — solicitações abertas vinculadas ao registro de origem
-     *       ({@code AD_Table_ID}/{@code Record_ID}), ou pelo {@code RKR_TargetLocator}
-     *       (WHERE sobre R_Request com tokens {@code @coluna@} da origem);</li>
-     *   <li>{@code CURRENT} — a própria origem; só em gatilho (numa transição seria re-entrar
-     *       na ação em andamento).</li>
+     *   <li>{@code PARENT}/{@code CHILD}: parent/children of the source request;</li>
+     *   <li>{@code LINKED}: open requests linked to the source record
+     *       ({@code AD_Table_ID}/{@code Record_ID}), or selected by {@code RKR_TargetLocator}
+     *       (WHERE on R_Request with {@code @column@} tokens read from the source);</li>
+     *   <li>{@code CURRENT}: the source itself; triggers only (in a transition it would
+     *       re-enter the running action).</li>
      * </ul>
-     * Alvo sem a ação disponível no status atual, ou bloqueado por ciclo/profundidade, é
-     * PULADO (log + nota no alvo). Guard reprovado no alvo: em gatilho ({@code fromTrigger})
-     * o documento salva mesmo assim — desfaz só o que a ação do alvo fez (savepoint) e anota
-     * no alvo; numa transição, a exceção sobe e cancela a ação inteira.
+     * Targets where the action is not available in the current status, or that would exceed
+     * the cycle/depth limits, are skipped (logged and noted on the target). If a target's guard
+     * fails: from a trigger ({@code fromTrigger}) the source is still saved, only the target
+     * action's changes are rolled back (savepoint) and a note is added to the target; in a
+     * transition the exception propagates and cancels the whole action.
      *
-     * @return quantas ações foram executadas
+     * @return number of actions executed
      */
     int runAction(PO source, MRequestEffect ef, boolean fromTrigger) {
         String actionCode = ef.getTargetActionCode();
@@ -665,9 +660,9 @@ public class OrchestratorEngine {
                 log.warning("RUN_ACTION " + actionCode + " failed on #" + target.getDocumentNo() + ": " + msg);
                 if (sp != null) {
                     try {
-                        trx.rollback(sp); // desfaz só o que a ação do alvo aplicou
+                        trx.rollback(sp); // undo only what the target action applied
                     } catch (Exception rb) {
-                        // não dá pra isolar: re-lança pra não deixar efeito pela metade
+                        // cannot isolate the failure: rethrow rather than leave partial effects
                         throw new AdempiereException(RequestMsg.get("REQO_RunActionRollbackFailed", actionCode, msg), ex);
                     }
                 } else if (trx == null) {
@@ -702,7 +697,7 @@ public class OrchestratorEngine {
             return out;
         }
         if (!(source instanceof MRequest)) {
-            // PARENT/CHILD/CURRENT exigem solicitação de origem; trigger em documento usa LINKED
+            // PARENT/CHILD/CURRENT need a request source; triggers on other documents use LINKED
             MRequest asReq = source.get_Table_ID() == MRequest.Table_ID
                     ? new MRequest(ctx, source.get_ID(), trxName) : null;
             if (asReq == null || asReq.get_ID() <= 0) {
@@ -723,7 +718,7 @@ public class OrchestratorEngine {
         return resolveScopeTargets(req, scope);
     }
 
-    /** Rótulo da origem pra timeline: "Solicitacao #123" ou "C_Order #1000456". */
+    /** Source label for the timeline, e.g. "Request #123" or "C_Order 1000456". */
     private String describeOrigin(PO source) {
         if (source instanceof MRequest)
             return RequestMsg.get("REQO_RequestNumber", ((MRequest) source).getDocumentNo());
@@ -739,9 +734,8 @@ public class OrchestratorEngine {
         upd.saveEx();
     }
 
-    /** Se o alvo for uma solicitacao (MRequest) e houver RKR_Message, registra uma iteracao
-     *  (R_RequestUpdate) com o texto — entra no feed de atualizacoes SEM tocar no corpo
-     *  (Summary). Generico: qualquer UPDATE_RECORD sobre R_Request pode logar nota. */
+    /** If the target is a request and a note is given, adds it as an R_RequestUpdate entry
+     *  without touching the request's Summary. */
     private void appendUpdateNote(PO target, String note) {
         if (Util.isEmpty(note, true) || !(target instanceof MRequest))
             return;
@@ -751,33 +745,33 @@ public class OrchestratorEngine {
     }
 
     // ---------------------------------------------------------------------
-    // Roteamento (trigger self-apply) — classifica o PRÓPRIO registro de origem
+    // Routing (trigger self-apply): classifies the triggering record itself
     // ---------------------------------------------------------------------
 
     /**
-     * Aplica um efeito de classificação ao PRÓPRIO registro que disparou o gatilho
-     * (ex.: roteamento no {@code BEFORE_NEW} de R_Request setando {@code R_RequestType_ID}/
-     * {@code R_Group_ID}/{@code AD_Role_ID}). Reusa o resolvedor de {@code RKR_Effect_FieldMap}
-     * (CONSTANT / SOURCE_COLUMN / EXPRESSION) com {@code target==source}, e também a forma de
-     * coluna única ({@code RKR_ColumnName}/{@code RKR_NewValue}).
+     * Applies an effect to the record that fired the trigger (e.g. routing in R_Request
+     * {@code BEFORE_NEW} setting {@code R_RequestType_ID}/{@code R_Group_ID}/{@code AD_Role_ID}).
+     * Uses the {@code RKR_Effect_FieldMap} resolver (CONSTANT / SOURCE_COLUMN / EXPRESSION)
+     * with {@code target==source}, plus the single-column form
+     * ({@code RKR_ColumnName}/{@code RKR_NewValue}).
      *
-     * <p><b>Não salva</b>: em contexto {@code BEFORE_*} os valores entram com o próprio
-     * insert/update (um {@code saveEx} aqui recursaria). Colunas inexistentes no alvo são
-     * ignoradas ({@link #applyFieldMap} já faz o guard).
+     * <p><b>Does not save</b>: in {@code BEFORE_*} the values go in with the pending
+     * insert/update (calling {@code saveEx} here would recurse). Columns missing on the
+     * target are ignored.
      *
-     * @return 1 se aplicou, 0 se não havia o que fazer
+     * @return 1 if applied, 0 if there was nothing to do
      */
     public int applyFieldMapsToCurrent(PO po, int effectId) {
         if (po == null || effectId <= 0)
             return 0;
         MRequestEffect ef = new MRequestEffect(ctx, effectId, trxName);
         int typeBefore = (po instanceof MRequest) ? po.get_ValueAsInt("R_RequestType_ID") : 0;
-        applyFieldMap(po, po, effectId); // mapa multi-coluna resolvido contra o próprio registro
-        String col = ef.getRKR_ColumnName(); // forma de coluna única (opcional)
+        applyFieldMap(po, po, effectId);
+        String col = ef.getRKR_ColumnName(); // optional single-column form
         if (!Util.isEmpty(col, true) && po.get_ColumnIndex(col) >= 0)
             po.set_ValueOfColumn(col, coerce(po, col, ef.getRKR_NewValue()));
         if (po instanceof MRequest) {
-            // trilha: só quando a regra (keyword) de fato trocou o TIPO — não para outros field maps
+            // routing trail entry only when the rule actually changed the request type
             int typeAfter = po.get_ValueAsInt("R_RequestType_ID");
             if (typeAfter > 0 && typeAfter != typeBefore) {
                 String nm = DB.getSQLValueString(trxName,
@@ -785,36 +779,36 @@ public class OrchestratorEngine {
                 RoutingTrail.append((MRequest) po, "Tipo: "
                         + (Util.isEmpty(nm, true) ? "#" + typeAfter : nm) + " (regra)");
             }
-            // roteamento por keyword também seta o tipo → encadeia a atribuição (mesmo motivo do
-            // CLASSIFY_AI: vence a ordem do RequestAutoAssignDelegate). No-op se o tipo não tem autoassign.
+            // the type may have changed: re-run auto-assignment here so the result does not depend
+            // on the order of RequestAutoAssignDelegate. No-op if the type has no auto-assign.
             RequestAssignmentResolver.applyAutoAssign((MRequest) po, true);
         }
         return 1;
     }
 
     // ---------------------------------------------------------------------
-    // CLASSIFY_AI (P3) — a IA escolhe o TIPO da solicitação pelo conteúdo
+    // CLASSIFY_AI: an AI chooser picks the request type from the content
     // ---------------------------------------------------------------------
 
     /**
-     * Classifica a solicitação: pede ao chooser de IA ({@link IRequestAIChooser}, feature
-     * {@code CLASSIFY}) que escolha o TIPO cujo escopo melhor casa com o conteúdo, dentre os
-     * tipos ATIVOS (candidatos = {@code id → "Nome — Descrição"} — config <b>type-centric</b>:
-     * o conhecimento de classificação mora na Descrição de cada tipo, não num prompt do gatilho).
-     * Seta {@code R_RequestType_ID} no próprio registro e deriva o {@code R_Group_ID} da cascata
-     * da taxonomia (se o tipo tem exatamente 1 grupo).
+     * Classifies the request: asks the {@link IRequestAIChooser} (feature {@code CLASSIFY}) to
+     * pick, among the active request types, the one whose scope best matches the content.
+     * Candidates are {@code id -> "Name — Description"}, so the classification knowledge lives
+     * in each type's Description rather than in a trigger prompt. Sets {@code R_RequestType_ID}
+     * on the record and derives {@code R_Group_ID} from the taxonomy when the type has exactly
+     * one group.
      *
-     * <p>Em {@code BEFORE_NEW} os valores entram com o insert (não salva). Sem IA registrada /
-     * sem convicção / erro → <b>no-op</b> (o tipo default permanece). O gatilho já gateia
-     * "respeita manual" (só roda quando o tipo veio no default). {@code effectId} dá um override
-     * opcional de orientação via {@code RKR_Message} do efeito (vazio = instrução padrão).
+     * <p>Does not save (in {@code BEFORE_NEW} the values go in with the insert). No chooser
+     * registered, low confidence or error: <b>no-op</b>, the current type is kept. The trigger
+     * condition is expected to skip requests whose type was set manually. The effect's
+     * {@code RKR_Message} optionally overrides the default guidance.
      *
-     * @return R_RequestType_ID escolhido, ou 0 se não classificou
+     * @return chosen R_RequestType_ID, or 0 if not classified
      */
     public int classifyRequestType(PO po, int effectId) {
         if (po == null || po.get_Table_ID() != MRequest.Table_ID) return 0;
         IRequestAIChooser chooser = locateChooser();
-        if (chooser == null) return 0; // IA não registrada → mantém o default
+        if (chooser == null) return 0;
 
         int currentType = po.get_ValueAsInt("R_RequestType_ID");
         LinkedHashMap<Integer, String> options = new LinkedHashMap<>();
@@ -838,26 +832,26 @@ public class OrchestratorEngine {
         } finally {
             DB.close(rs, ps);
         }
-        if (options.size() < 2) return 0; // nada a escolher
+        if (options.size() < 2) return 0; // nothing to choose from
 
-        String guidance = new MRequestEffect(ctx, effectId, trxName).getRKR_Message(); // override opcional
+        String guidance = new MRequestEffect(ctx, effectId, trxName).getRKR_Message();
         if (Util.isEmpty(guidance, true))
             guidance = classifyGuidance();
         String content = buildRequestContent(po);
 
         IRequestAIChooser.Result res = chooser.choose(options, guidance, content, "CLASSIFY", ctx);
         int chosen = res == null ? 0 : res.id;
-        if (chosen <= 0 || !options.containsKey(chosen)) return 0; // sem convicção → mantém default
+        if (chosen <= 0 || !options.containsKey(chosen)) return 0; // no confident choice: keep current type
 
         po.set_ValueOfColumn("R_RequestType_ID", chosen);
-        // trilha: a IA escolheu o tipo (confiança + motivo) — aparece na timeline interna
+        // routing trail: chosen type with confidence and reason
         String typeName = DB.getSQLValueString(trxName,
                 "SELECT Name FROM R_RequestType WHERE R_RequestType_ID=?", chosen);
         String conf = (res != null && res.confidence > 0) ? " · " + Math.round(res.confidence * 100) + "%" : "";
         RoutingTrail.append((MRequest) po, "Tipo: " + (Util.isEmpty(typeName, true) ? "#" + chosen : typeName)
                 + " (IA" + conf + ")"
                 + (res == null || Util.isEmpty(res.reason, true) ? "" : " — " + res.reason.trim()));
-        // grupo pela cascata da taxonomia (só se o tipo tiver exatamente 1 grupo)
+        // group from the taxonomy, only when the type has exactly one group
         try {
             List<Integer> groups = RequestTaxonomyResolver.get().groupsForType(ctx, chosen, 0, trxName);
             if (groups != null && groups.size() == 1 && po.get_ColumnIndex("R_Group_ID") >= 0) {
@@ -869,15 +863,15 @@ public class OrchestratorEngine {
         } catch (Exception ex) {
             log.warning("CLASSIFY_AI: group derivation failed (continuing with the type only): " + ex.getMessage());
         }
-        // re-atribui a pessoa pelo tipo classificado (force) — vence o RequestAutoAssignDelegate
-        // independente da ordem dos dois handlers @BeforeNew
+        // re-assign by the classified type (forced), so the result does not depend on the order
+        // of this handler and RequestAutoAssignDelegate (both @BeforeNew)
         if (po instanceof MRequest)
             RequestAssignmentResolver.applyAutoAssign((MRequest) po, true);
         log.info("CLASSIFY_AI: type " + currentType + " → " + chosen);
         return chosen;
     }
 
-    /** Orientação padrão da classificação (override por SysConfig RKR_CLASSIFY_AI_GUIDANCE). */
+    /** Default classification guidance, overridable by SysConfig RKR_CLASSIFY_AI_GUIDANCE. */
     private String classifyGuidance() {
         String g = MSysConfig.getValue("RKR_CLASSIFY_AI_GUIDANCE", "", Env.getAD_Client_ID(ctx));
         return Util.isEmpty(g, true)
@@ -885,7 +879,7 @@ public class OrchestratorEngine {
                 : g;
     }
 
-    /** Conteúdo da solicitação pro classificador: título + resumo. */
+    /** Content sent to the classifier: title and summary. */
     private String buildRequestContent(PO po) {
         String title = po.get_ValueAsString("Title");
         String summary = po.get_ValueAsString("Summary");
@@ -905,7 +899,7 @@ public class OrchestratorEngine {
         }
     }
 
-    /** Substitui tokens {@code @coluna@} do locator por {@code ?} + params lidos da origem. */
+    /** Replaces {@code @column@} tokens in the locator with {@code ?} and adds the source values to params. */
     private String resolveLocatorTokens(String locator, PO source, List<Object> params) {
         Matcher m = Pattern.compile("@(\\w+)@").matcher(locator);
         StringBuffer sb = new StringBuffer();
@@ -957,7 +951,7 @@ public class OrchestratorEngine {
         return null;
     }
 
-    /** Coerção do valor (sobretudo CONSTANT string) p/ o tipo da coluna alvo. */
+    /** Converts the value (typically a CONSTANT string) to the target column's type. */
     private Object coerce(PO target, String col, Object v) {
         if (v == null)
             return null;
@@ -984,7 +978,7 @@ public class OrchestratorEngine {
 
     private void applyLinkBack(PO target, PO source, MRequestEffect ef) {
         String mode = ef.get_ValueAsString("RKR_LinkMode");
-        // NATIVE_SOURCE linka a ORIGEM (tratado no createRecord), não o alvo → no-op aqui.
+        // NATIVE_SOURCE links the source, not the target (handled in createRecord).
         if (Util.isEmpty(mode, true) || "NONE".equals(mode) || "NATIVE_SOURCE".equals(mode) || source == null)
             return;
         int sourceId = source.get_ID();
@@ -1035,11 +1029,11 @@ public class OrchestratorEngine {
     }
 
     // =========================================================================
-    // NOTIFY (Fase 3) — colhe destinatários + mensagem; envia APÓS o commit.
+    // NOTIFY: collects recipients and message; sends after commit.
     // =========================================================================
 
-    /** Colhe uma notificação: resolve alvo(s) pelo escopo, destinatários (pool do
-     *  papel OU responsável) e mensagem; guarda pra disparar após o commit. */
+    /** Queues a notification: resolves targets by scope, recipients (role pool or
+     *  responsible user) and message; sent after commit. */
     private void applyNotify(MRequest req, MRequestEffect ef, MRequestTransition tr, ActionInput input) {
         String scope = ef.getRKR_TargetScope();
         if (scope == null)
@@ -1057,7 +1051,7 @@ public class OrchestratorEngine {
         }
     }
 
-    /** Alvos pelo escopo: CURRENT=a própria, PARENT=a mãe, CHILD=as filhas (via R_RequestRelated_ID). */
+    /** Targets by scope: CURRENT = this request, PARENT = its parent, CHILD = its children (R_RequestRelated_ID). */
     private List<MRequest> resolveScopeTargets(MRequest req, String scope) {
         List<MRequest> out = new ArrayList<>();
         if (X_RKR_Request_Effect.RKR_TARGETSCOPE_Parent.equals(scope)) {
@@ -1075,7 +1069,7 @@ public class OrchestratorEngine {
         return out;
     }
 
-    /** Destinatários: se o efeito fixa papel (AD_Role_ID), todo o pool ativo; senão, o responsável. */
+    /** Recipients: all active users of the effect's role (AD_Role_ID) if set; otherwise the responsible user. */
     private List<Integer> resolveRecipients(MRequest t, MRequestEffect ef) {
         List<Integer> out = new ArrayList<>();
         if (ef.getAD_Role_ID() > 0) {
@@ -1091,7 +1085,7 @@ public class OrchestratorEngine {
         return out;
     }
 
-    /** Corpo: RKR_Message com tokens ({numero}/{titulo}/{resumo}/{acao}/{nota}/{responsavel}) ou padrão. */
+    /** Body: RKR_Message with {number}/{title}/{summary}/{action}/{note}/{responsible} tokens, or the default text. */
     private String buildNotifyBody(MRequest t, MRequestEffect ef, MRequestTransition tr, ActionInput input) {
         String title = t.get_ValueAsString("Title");
         if (Util.isEmpty(title, true))
@@ -1101,7 +1095,7 @@ public class OrchestratorEngine {
             return RequestMsg.get("REQO_NotifyBody", t.getDocumentNo(),
                     Util.isEmpty(title, true) ? "" : " - " + title, tr.getName(),
                     Util.isEmpty(input.getNote(), true) ? "" : ": " + input.getNote());
-        // tokens em inglês + os originais em português (compatibilidade com mensagens já cadastradas)
+        // Portuguese token aliases are kept for backward compatibility with existing messages
         String responsible = t.getSalesRep_ID() > 0 ? userName(t.getSalesRep_ID()) : "";
         return tmpl
                 .replace("{number}", nz(t.getDocumentNo()))
@@ -1128,8 +1122,8 @@ public class OrchestratorEngine {
         return s == null ? "" : s;
     }
 
-    /** Dispara as notificações colhidas APÓS o commit (Trx.afterCommit) — sem segurar
-     *  a trx durante o envio. Sem trx (autocommit), envia já. */
+    /** Sends the queued notifications after commit (Trx.afterCommit) so the transaction is
+     *  not held during delivery. Without a transaction, sends immediately. */
     private void flushNotifications() {
         if (pendingNotifications.isEmpty())
             return;
@@ -1147,7 +1141,8 @@ public class OrchestratorEngine {
         }
     }
 
-    /** Entrega fora da trx da ação: SPI rico (Riskora, se registrado) OU e-mail nativo. */
+    /** Delivers outside the action's transaction: through {@link IRequestNotifier} if a host
+     *  platform registers one, otherwise by native iDempiere e-mail. */
     private void sendAll(List<RequestNotification> list) {
         IRequestNotifier notifier = null;
         try {
@@ -1169,7 +1164,7 @@ public class OrchestratorEngine {
         }
     }
 
-    /** Fallback neutro: e-mail do iDempiere pro(s) AD_User destino. */
+    /** Default delivery: iDempiere e-mail to each recipient AD_User. */
     private void sendNativeEmail(RequestNotification n) {
         MClient client = MClient.get(ctx);
         for (Integer uid : n.getRecipientUserIds()) {

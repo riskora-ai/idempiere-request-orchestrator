@@ -29,27 +29,26 @@ import org.riskora.request.model.MRequestEffect;
 import org.riskora.request.spi.IRequestExpressionEvaluator;
 
 /**
- * Motor de GATILHOS por evento, config-driven (Fase A da camada de automação).
- * Lê {@code RKR_Request_Trigger} e registra dinamicamente os eventos de modelo das
- * tabelas observadas. Ao disparar, avalia a condição JEXL (via SPI) e executa:
+ * Configuration-driven event trigger engine. Fires the triggers defined in
+ * {@code RKR_Request_Trigger} on PO model events of the watched tables. For each
+ * matching trigger it evaluates the optional JEXL condition (via SPI) and runs either:
  * <ul>
- *   <li>um efeito {@code VALIDATE} → roda o guard sobre o PO de origem; se reprovar,
- *       lança {@code AdempiereException} (em {@code BEFORE_*} isso ABORTA o insert/update —
- *       é como a anti-duplicação {@code NO_DUPLICATE} funciona);</li>
- *   <li>uma transição → dispara {@code OrchestratorEngine.executeAction} (origem R_Request).</li>
+ *   <li>an effect: {@code VALIDATE} runs the guard on the source PO and throws
+ *       {@code AdempiereException} if it fails (in {@code BEFORE_*} this aborts the
+ *       insert/update, which is how {@code NO_DUPLICATE} prevents duplicates);
+ *       {@code CREATE_RECORD}, {@code UPDATE_RECORD}, {@code UPDATE_FIELD},
+ *       {@code RUN_ACTION} and {@code CLASSIFY_AI} delegate to {@link OrchestratorEngine};</li>
+ *   <li>or a transition: calls {@code OrchestratorEngine.executeAction} (R_Request source only).</li>
  * </ul>
- *
- * <p>Efeitos genéricos cross-entity ({@code CREATE_RECORD}/{@code UPDATE_RECORD}) ficam
- * pra Fase B. Contraste com o Udiaço: lá o event handler era hardcoded; aqui é config.
  */
 public class RequestTriggerEventHandler extends AbstractEventHandler {
 
     private static final CLogger log = CLogger.getCLogger(RequestTriggerEventHandler.class);
 
     /**
-     * AD_Table_ID observados por algum gatilho ATIVO. Cache lazy (carregado no 1º
-     * evento, já com o banco pronto — NÃO no boot) e descartado quando um gatilho é salvo
-     * neste servidor; a condição/efeito de cada gatilho segue lida FRESCA por evento em
+     * AD_Table_IDs watched by at least one active trigger. Loaded lazily on the first event
+     * (when the database is available, not at startup) and discarded when a trigger is saved
+     * on this server. Trigger conditions and effects are still read fresh on each event in
      * {@link #loadTriggers}.
      */
     private volatile Set<Integer> watchedTableIds = null;
@@ -58,13 +57,11 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
 
     @Override
     protected void initialize() {
-        // IMPORTANTE: NÃO consultar o banco aqui. Este componente DS (immediate=true)
-        // ativa no cold-start ANTES de a conexão de banco do iDempiere existir
-        // (DB.getDatabase()==null) — uma query falharia e o handler ficaria SEM
-        // registrar tabela nenhuma (bug de prod out/2026: criar lead não gerava
-        // a solicitação porque o evento AD_User/AFTER_NEW nunca era registrado).
-        // Registramos os 4 tópicos de PO GLOBALMENTE (sem DB) e filtramos por tabela
-        // em doHandleEvent (cache lazy), lendo os gatilhos frescos por evento.
+        // Do NOT query the database here. This DS component (immediate=true) can activate
+        // on a cold start before the iDempiere database connection exists
+        // (DB.getDatabase()==null); a query would fail and no table would ever be registered.
+        // Instead, the four PO topics are registered globally and filtered by table in
+        // doHandleEvent (lazy cache).
         registerEvent(IEventTopics.PO_BEFORE_NEW);
         registerEvent(IEventTopics.PO_AFTER_NEW);
         registerEvent(IEventTopics.PO_BEFORE_CHANGE);
@@ -72,8 +69,9 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
     }
 
     /**
-     * Descarta o cache de tabelas observadas depois do commit do gatilho salvo: antes dele, a
-     * releitura (sem transação) não enxergaria o gatilho novo e cachearia a lista antiga.
+     * Discards the watched-tables cache after the saved trigger commits. Before the commit,
+     * a reload (outside the transaction) would not see the new trigger and would cache the
+     * old list.
      */
     private void resetWatchedTablesAfterCommit(String trxName) {
         Trx trx = trxName != null ? Trx.get(trxName, false) : null;
@@ -98,11 +96,11 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
         });
     }
 
-    /** Tabelas observadas por gatilho ativo; null enquanto o banco não estiver pronto (tenta de novo). */
+    /** Tables watched by active triggers; null while the database is not ready (retried on the next event). */
     private Set<Integer> getWatchedTableIds() {
         Set<Integer> local = watchedTableIds;
         if (local != null) return local;
-        if (DB.getDatabase() == null) return null; // banco ainda não pronto — não cacheia falha
+        if (DB.getDatabase() == null) return null; // database not ready: do not cache the failure
         Set<Integer> loaded = new HashSet<>();
         String sql = "SELECT DISTINCT AD_Table_ID FROM RKR_Request_Trigger WHERE IsActive='Y'";
         PreparedStatement ps = null; ResultSet rs = null;
@@ -112,7 +110,7 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             while (rs.next()) loaded.add(rs.getInt(1));
         } catch (Exception ex) {
             log.warning("RequestTriggerEventHandler: could not load the watched tables (" + ex.getMessage() + ")");
-            return null; // tenta de novo no próximo evento
+            return null; // retried on the next event
         } finally {
             DB.close(rs, ps);
         }
@@ -123,32 +121,30 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
 
     @Override
     protected void doHandleEvent(Event event) {
-        // Guard anti-reentrância: um efeito NATIVE_SOURCE (ex.: solicitação→lead) suprime os
-        // gatilhos disparados pelo save do alvo (ex.: lead→solicitação) pra não duplicar o par.
+        // Re-entrancy guard: a NATIVE_SOURCE effect suppresses the triggers fired by saving its
+        // target, so the pair is not duplicated (see OrchestratorEngine.SUPPRESS_CASCADE).
         if (Boolean.TRUE.equals(OrchestratorEngine.SUPPRESS_CASCADE.get())) return;
         PO po = getPO(event);
         if (po == null) return;
         String evt = eventFor(event.getTopic());
         if (evt == null) return;
-        // gatilho criado/alterado (janela, processo "Create Default Request Flow"): relê as tabelas
-        // observadas no próximo evento, sem precisar de restart
+        // a trigger was created/changed: reload the watched tables on the next event, no restart needed
         if (TRIGGER_TABLE.equals(po.get_TableName())) {
             if (evt.startsWith("AFTER"))
                 resetWatchedTablesAfterCommit(po.get_TrxName());
             return;
         }
 
-        // Tópicos de PO registrados globalmente (todas as tabelas). Skip rápido em
-        // memória: só tabelas com gatilho ativo seguem pro loadTriggers — evita uma
-        // query por PO-save do ERP inteiro.
+        // PO topics are registered for all tables: filter in memory so that only tables with
+        // an active trigger reach loadTriggers, avoiding a query on every PO save.
         Set<Integer> watched = getWatchedTableIds();
         if (watched == null || !watched.contains(po.get_Table_ID())) return;
 
         List<Object[]> triggers = loadTriggers(po.get_Table_ID(), evt, po.getAD_Client_ID(), po.get_TrxName());
         if (triggers.isEmpty()) return;
 
-        // Cadeia de regras (estilo firewall/activation-group): quando uma regra que "encerra o
-        // grupo" casa, as seguintes do MESMO grupo são puladas. Regras sem grupo sempre rodam.
+        // Rule chain (firewall / activation-group style): when a matching rule stops its group,
+        // the following rules of the same group are skipped. Ungrouped rules always run.
         Set<String> stoppedGroups = new HashSet<>();
 
         for (Object[] t : triggers) {
@@ -161,15 +157,14 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             boolean stopsGroup = "Y".equals(t[6]);
             boolean grouped = !Util.isEmpty(matchGroup, true);
 
-            // grupo já encerrado por uma regra anterior → pula o resto da cadeia
             if (grouped && stoppedGroups.contains(matchGroup))
                 continue;
 
-            // *_CHANGE: só dispara se uma das colunas observadas mudou
+            // *_CHANGE: fire only if one of the watched columns changed
             if ((evt.endsWith("CHANGE")) && !Util.isEmpty(watchCols, true) && !anyChanged(po, watchCols))
                 continue;
 
-            // condição JEXL (via SPI); vazia = sempre; não-vazia sem SPI = não dispara (fail-safe)
+            // JEXL condition (via SPI): empty = always; set but no evaluator = not fired (fail-safe)
             if (!Util.isEmpty(condition, true) && !evalCondition(po, condition))
                 continue;
 
@@ -178,13 +173,12 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             else if (transitionId > 0)
                 runTransition(po, transitionId);
 
-            // regra que "encerra o grupo" casou → bloqueia as seguintes do MESMO grupo
             if (grouped && stopsGroup)
                 stoppedGroups.add(matchGroup);
         }
     }
 
-    /** Executa o efeito do gatilho. Fase A: VALIDATE (guard sobre o PO, anti-dup). */
+    /** Runs the trigger's effect against the source PO. */
     private void runEffect(PO po, int effectId, String evt) {
         String[] eff = loadEffect(effectId, po.get_TrxName()); // {type, validateRule, message}
         if (eff == null) return;
@@ -193,39 +187,38 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             String block = OrchestratorEngine.evalGuardOnPO(po, eff[1], po.get_TrxName());
             if (!Util.isEmpty(block, true)) {
                 String msg = Util.isEmpty(eff[2], true) ? block : eff[2];
-                throw new AdempiereException(msg); // em BEFORE_* aborta o insert/update
+                throw new AdempiereException(msg); // in BEFORE_* this aborts the insert/update
             }
         } else if ("CREATE_RECORD".equals(type)) {
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).createRecord(po, effectId);
         } else if ("UPDATE_RECORD".equals(type)) {
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).updateRecord(po, effectId);
         } else if ("UPDATE_FIELD".equals(type)) {
-            // roteamento/triagem: aplica o efeito ao PRÓPRIO registro (ex.: seta tipo/grupo no BEFORE_NEW)
+            // routing/triage: applies the effect to the triggering record itself (e.g. type/group in BEFORE_NEW)
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).applyFieldMapsToCurrent(po, effectId);
         } else if (MRequestEffect.EFFECTTYPE_RunAction.equals(type)) {
-            // documento salvo → ação nas solicitações vinculadas. Só AFTER_*: no BEFORE o registro
-            // ainda não está gravado (e a solicitação alvo leria o estado antigo).
+            // saved document runs an action on linked requests. AFTER_* only: in BEFORE_* the
+            // record is not written yet and the target request would read the old state.
             if (!evt.startsWith("AFTER")) {
                 log.warning("RUN_ACTION trigger requires an AFTER_* event; ignored on " + evt + " (effect " + effectId + ")");
                 return;
             }
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).runActionFromTrigger(po, effectId);
         } else if ("CLASSIFY_AI".equals(type)) {
-            // classificação por IA: escolhe o tipo pelo conteúdo (lê as descrições dos tipos)
             new OrchestratorEngine(po.getCtx(), po.get_TrxName()).classifyRequestType(po, effectId);
         } else {
             log.info("Trigger: effect " + type + " not supported via trigger yet. Effect " + effectId);
         }
     }
 
-    /** Dispara uma transição do orquestrador (origem precisa ser R_Request). */
+    /** Runs an orchestrator transition; the source must be an R_Request. */
     private void runTransition(PO po, int transitionId) {
         if (po.get_Table_ID() != MRequest.Table_ID) {
             log.warning("Trigger->transition requires an R_Request source; ignored for table " + po.get_Table_ID());
             return;
         }
         int reqId = po.get_ID();
-        if (reqId <= 0) return; // transição precisa de request salvo (use AFTER_*)
+        if (reqId <= 0) return; // needs a saved request (use AFTER_*)
         String actionCode = DB.getSQLValueString(po.get_TrxName(),
                 "SELECT RKR_ActionCode FROM RKR_Request_Transition WHERE RKR_Request_Transition_ID=?", transitionId);
         if (Util.isEmpty(actionCode, true)) return;
@@ -237,9 +230,7 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
         }
     }
 
-    // ---- helpers de leitura (SQL direto; sem classe de modelo typed nesta fase) ----
-
-    /** Gatilhos do client do registro + os de System (client 0), que valem para todos. */
+    /** Triggers of the record's client plus System (client 0) triggers, which apply to all clients. */
     private List<Object[]> loadTriggers(int tableId, String evt, int clientId, String trx) {
         List<Object[]> out = new ArrayList<>();
         String sql = "SELECT RKR_Request_Trigger_ID, RKR_Condition, RKR_WatchColumns, "
@@ -266,7 +257,7 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
         return out;
     }
 
-    /** @return {type, validateRule, message} ou null */
+    /** @return {type, validateRule, message}, or null if not found */
     private String[] loadEffect(int effectId, String trx) {
         PreparedStatement ps = null; ResultSet rs = null;
         try {
@@ -300,7 +291,7 @@ public class RequestTriggerEventHandler extends AbstractEventHandler {
             IRequestExpressionEvaluator ev = ref != null ? ref.getService() : null;
             if (ev == null) {
                 log.warning("Trigger with a condition but no IRequestExpressionEvaluator — not fired: " + jexl);
-                return false; // fail-safe: sem avaliador, condição não é satisfeita
+                return false; // fail-safe: without an evaluator the condition is not met
             }
             Map<String, Object> vars = new HashMap<>();
             vars.put("#AD_User_ID", Env.getAD_User_ID(po.getCtx()));

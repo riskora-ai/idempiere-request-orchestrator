@@ -5,36 +5,40 @@ import java.util.Map;
 import org.compiere.model.PO;
 
 /**
- * SPI opcional de avaliação de EXPRESSÃO (JEXL) do orquestrador — mantém o bundle
- * {@code org.riskora.request} NEUTRO. Usado por:
+ * SPI for evaluating JEXL expressions in the orchestrator. Used by:
  * <ul>
- *   <li>a <b>condição</b> de um {@code RKR_Request_Trigger} ({@code RKR_Condition});</li>
- *   <li>o <b>mapa de campos</b> ({@code RKR_Effect_FieldMap}, tipo {@code EXPRESSION}) e o
- *       <b>localizador</b> de {@code UPDATE_RECORD} (Fase B/C).</li>
+ *   <li>the <b>condition</b> of an {@code RKR_Request_Trigger} ({@code RKR_Condition});</li>
+ *   <li>the <b>field map</b> ({@code RKR_Effect_FieldMap}, type {@code EXPRESSION}) and the
+ *       <b>record locator</b> of {@code UPDATE_RECORD}.</li>
  * </ul>
  *
- * <p>A impl rica vive fora do bundle neutro (ex.: {@code org.riskora.base} sobre o
- * {@code FormulaParser}) e é descoberta via {@code Service.locator()}. <b>Sem impl
- * registrada, a condição/expressão é tratada como no-op seguro</b> (gatilho não dispara /
- * valor nulo) — nunca quebra a criação/edição do registro de origem.
+ * <p>Located via {@code Service.locator()}; the plugin provides a default implementation,
+ * and a host platform can override it with a higher {@code service.ranking} (for example to
+ * evaluate with its own formula engine, sharing the namespaces from
+ * {@code ExpressionNamespaces}). <b>Without a registered implementation the condition or
+ * expression is a safe no-op</b> (the trigger does not fire / the value is null); it never
+ * breaks the creation or update of the source record.
  */
 public interface IRequestExpressionEvaluator {
 
     /**
-     * Avalia uma condição booleana contra o registro de origem.
+     * Evaluates a boolean condition against the source record.
      *
-     * @param source registro que disparou o evento (pode ainda NÃO estar salvo em BEFORE_*)
-     * @param jexl   expressão (ex.: {@code R_RequestType_ID == 5000019 && Summary =~ '.*urgente.*'})
-     * @param vars   variáveis extras (contexto de sessão, tokens); pode ser vazio
-     * @return resultado booleano; {@code false} em erro/ausência (fail-safe)
+     * @param source record that fired the event (may NOT be saved yet in BEFORE_* events)
+     * @param jexl   expression (e.g. {@code R_RequestType_ID == 5000019 && Summary =~ '.*urgent.*'})
+     * @param vars   extra variables (session context, tokens); may be empty
+     * @return the boolean result; {@code false} on error or missing value (fail-safe)
      */
     boolean evaluateBoolean(PO source, String jexl, Map<String, Object> vars);
 
     /**
-     * Avalia uma expressão que retorna um valor (mapa de campo {@code EXPRESSION},
-     * localizador de alvo). Fase B/C.
+     * Evaluates an expression that returns a value ({@code EXPRESSION} field map, target
+     * record locator).
      *
-     * @return o valor avaliado, ou {@code null} em erro/ausência
+     * @param source source record
+     * @param jexl   expression
+     * @param vars   extra variables; may be empty
+     * @return the evaluated value, or {@code null} on error or missing value
      */
     Object evaluate(PO source, String jexl, Map<String, Object> vars);
 }

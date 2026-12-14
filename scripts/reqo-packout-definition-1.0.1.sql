@@ -1,16 +1,16 @@
 -- =============================================================================
--- Definição do Pack Out do 2Pack_1.0.1 do org.riskora.request (incremental sobre o 1.0.0):
--- processo "Create Default Request Flow" e a pasta de menu "Requests" (C3).
+-- Pack Out definition of org.riskora.request 2Pack_1.0.1 (incremental over 1.0.0): the
+-- "Create Default Request Flow" process and the "Requests" menu folder.
 --
--- NÃO é migration: recria o registro de AD_Package_Exp "org.riskora.request" (client System)
--- numa base de desenvolvimento com o processo e a pasta de menu criados (2Pack 1.0.1). Depois,
--- na janela "Pack Out" (System / System Administrator), abrir o pacote e "Export Package".
+-- NOT a migration: recreates the AD_Package_Exp record "org.riskora.request" (client System)
+-- in a development database that has the process and the folder. Then, in the "Pack Out"
+-- window (System / System Administrator), open the package and run "Export Package".
 --
--- Uso: psql -d <db> -v ON_ERROR_STOP=1 -f scripts/reqo-packout-definition-1.0.1.sql
+-- Usage: psql -d <db> -v ON_ERROR_STOP=1 -f scripts/reqo-packout-definition-1.0.1.sql
 --
--- O menu de uma pasta exporta a pasta e tudo abaixo dela na árvore padrão (menus e as janelas,
--- forms e o processo de cada um), com Parent_ID: numa instalação 1.0.0 os 4 menus REQO passam
--- para dentro da pasta. O elemento do parâmetro vai explícito (o processo só o referencia).
+-- A folder menu exports the folder and everything below it in the default tree (menus and their
+-- windows, forms and process), with Parent_ID: on a 1.0.0 install the 4 REQO menus move into the
+-- folder. The parameter element goes explicitly (the process only references it).
 -- =============================================================================
 
 DELETE FROM AD_Package_Exp_Detail WHERE AD_Package_Exp_ID IN
@@ -32,16 +32,16 @@ INSERT INTO AD_Package_Exp_Detail (AD_Package_Exp_Detail_ID, AD_Client_ID, AD_Or
 SELECT nextidfunc(50006,'N'), 0, 0, 'Y', now(), 100, now(), 100, p.AD_Package_Exp_ID, d.line, d.type,
        d.ad_table_id, d.sqlstatement, d.ad_menu_id, 'N', 'N', generate_uuid()
   FROM AD_Package_Exp p CROSS JOIN (
-        -- 10 elemento do parâmetro RKR_IncludeLeadFlow
+        -- 10 element of the RKR_IncludeLeadFlow parameter
         SELECT 10 AS line, 'D' AS type, (SELECT AD_Table_ID FROM AD_Table WHERE TableName='AD_Element') AS ad_table_id,
                'SELECT * FROM AD_Element WHERE EntityType=''REQO'' AND ColumnName=''RKR_IncludeLeadFlow''' AS sqlstatement,
                NULL::int AS ad_menu_id
         UNION ALL
-        -- 20 pasta "Requests" (com os menus, janelas, forms e o processo abaixo dela)
+        -- 20 "Requests" folder (with the menus, windows, forms and process below it)
         SELECT 20, 'M', NULL, NULL,
                (SELECT AD_Menu_ID FROM AD_Menu WHERE EntityType='REQO' AND IsSummary='Y')
         UNION ALL
-        -- 30 mensagens do processo (com as traduções)
+        -- 30 process messages (with translations)
         SELECT 30, 'D', (SELECT AD_Table_ID FROM AD_Table WHERE TableName='AD_Message'),
                'SELECT * FROM AD_Message WHERE EntityType=''REQO'' AND Value LIKE ''REQO\_DF\_%''', NULL
        ) d

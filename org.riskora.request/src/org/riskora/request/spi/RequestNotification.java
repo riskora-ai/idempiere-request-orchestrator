@@ -4,9 +4,9 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * DTO imutável de uma notificação do orquestrador — o motor já resolveu os
- * destinatários (AD_User_IDs), o assunto e o corpo; o {@link IRequestNotifier}
- * (ou o e-mail nativo de fallback) só precisa entregar.
+ * Immutable orchestrator notification. The engine has already resolved the recipients
+ * (AD_User_IDs), subject and body; the {@link IRequestNotifier} (or the native e-mail
+ * fallback) only delivers it.
  */
 public class RequestNotification {
 

@@ -17,10 +17,10 @@ import freemarker.template.TemplateException;
 import freemarker.template.TemplateExceptionHandler;
 
 /**
- * Renderiza o template FreeMarker do card ({@code R_RequestType.RKR_CardTemplate}).
+ * Renders the FreeMarker card template ({@code R_RequestType.RKR_CardTemplate}).
  *
- * <p>Auto-escape HTML e erro de template vira log (não derruba o card). Datas e números saem
- * no formato do idioma da sessão.
+ * <p>Output is HTML auto-escaped. Template errors are logged instead of breaking the card.
+ * Dates and numbers are formatted according to the session language.
  */
 final class CardTemplateRenderer {
 

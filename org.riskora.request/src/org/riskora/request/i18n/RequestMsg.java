@@ -6,25 +6,25 @@ import org.compiere.util.Env;
 import org.compiere.util.Msg;
 
 /**
- * Textos do plugin visíveis ao usuário: {@code AD_Message} com prefixo {@code REQO_}
- * (EntityType REQO), inglês na base e pt_BR na tradução — o 2Pack leva os dois.
+ * User-visible texts of the plugin: {@code AD_Message} entries prefixed {@code REQO_}
+ * (EntityType REQO), English in the base language with translations; the 2Pack ships both.
  *
- * <p>Com argumentos o texto passa pelo {@link java.text.MessageFormat}: placeholders
- * {@code {0}}, {@code {1}}..., apóstrofo escrito como {@code ''}. Os argumentos chegam
- * já como texto ({@link #get(String, Object...)} converte) pra número de documento não
- * sair formatado ("1.000"). Chave ausente devolve a própria chave (padrão do Msg).
- * Log de servidor não passa por aqui: fica em inglês no código.
+ * <p>With arguments the text goes through {@link java.text.MessageFormat}: placeholders
+ * {@code {0}}, {@code {1}}..., apostrophe written as {@code ''}. Arguments are converted to
+ * text first so that numbers such as document numbers are not locale-formatted ("1.000").
+ * A missing key returns the key itself (standard Msg behavior). Server logs do not use
+ * this class; they stay in English in the code.
  */
 public final class RequestMsg {
 
     private RequestMsg() {}
 
-    /** Texto no idioma da sessão (contexto corrente). */
+    /** Text in the session language (current context). */
     public static String get(String key, Object... args) {
         return get(Env.getCtx(), key, args);
     }
 
-    /** Texto no idioma do contexto informado. */
+    /** Text in the language of the given context. */
     public static String get(Properties ctx, String key, Object... args) {
         if (args == null || args.length == 0)
             return Msg.getMsg(ctx, key);

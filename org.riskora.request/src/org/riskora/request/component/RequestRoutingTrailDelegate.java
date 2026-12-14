@@ -14,15 +14,15 @@ import org.riskora.request.service.RoutingTrail;
 import org.riskora.request.i18n.RequestMsg;
 
 /**
- * Emite a trilha da decisão de roteamento na timeline da Central. {@code @AfterNew} em
- * R_Request: se a classificação/atribuição acumulou texto em {@code RKR_RoutingNote}
- * (via {@link RoutingTrail} nos caminhos CLASSIFY_AI/keyword/autoassign do
- * {@code @BeforeNew}), cria UMA iteração {@code R_RequestUpdate} marcada
- * {@code ConfidentialTypeEntry='I'} (Interna) — aparece pro time, nunca pro
- * externo/parceiro (reusa o mecanismo de confidencialidade já existente da Central).
+ * Posts the routing decision trail on the Request Center timeline. {@code @AfterNew} on
+ * R_Request: if classification/assignment accumulated text in {@code RKR_RoutingNote}
+ * (via {@link RoutingTrail} in the {@code @BeforeNew} CLASSIFY_AI/keyword/auto-assign
+ * paths), creates ONE {@code R_RequestUpdate} marked {@code ConfidentialTypeEntry='I'}
+ * (Internal): visible to the team, never to external users.
  *
- * <p>Roda depois do insert (a coluna já persistiu com o registro, carregando o texto do
- * {@code @BeforeNew} sem ThreadLocal). Falha de nota NUNCA derruba a criação (best-effort).
+ * <p>Runs after the insert, so the column was saved with the record and carries the
+ * {@code @BeforeNew} text without a ThreadLocal. Best-effort: a failure here NEVER breaks the
+ * creation.
  */
 @EventTopicDelegate
 @ModelEventTopic(modelClass = MRequest.class)
@@ -42,7 +42,7 @@ public class RequestRoutingTrailDelegate extends ModelEventDelegate<MRequest> {
         if (Util.isEmpty(trail, true)) return;
         try {
             MRequestUpdate upd = new MRequestUpdate(r);
-            // prefixo ASCII, sem emoji (convenção de mensagens de sistema)
+            // plain ASCII prefix, no emoji (system message convention)
             upd.setResult(RequestMsg.get("REQO_RoutingNotePrefix") + "\n" + trail.trim());
             upd.setConfidentialTypeEntry(X_R_RequestUpdate.CONFIDENTIALTYPEENTRY_Internal);
             upd.saveEx();

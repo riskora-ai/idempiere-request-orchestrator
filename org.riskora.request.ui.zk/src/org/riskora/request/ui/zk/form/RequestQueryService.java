@@ -25,23 +25,19 @@ import org.riskora.request.service.RequestBoardConfig;
 import org.compiere.util.Util;
 
 /**
- * Camada de dados (DAO) da Central de Solicitações. Concentra TODO o acesso a
- * banco do {@link WRequestForm} — queries de lookup/listagem via PO
- * ({@link Query}) e as consultas analíticas em SQL cru (contagens em lote,
- * "não-lidas", recibo de leitura). A form passa a ser só view: zero
- * {@code DB.}/{@code new Query} direto nela.
+ * Data access for the request center ({@link WRequestForm}). All database access of the
+ * form goes through this class: lookups and listings via {@link Query}, and set-based
+ * queries in plain SQL (batch counts, unread state, read receipts).
  *
- * <p>Convenção: queries set-based (JOIN/agregação/UNION) ficam em SQL cru de
- * propósito — expressá-las via PO seria N+1. O único <i>write</i>
- * ({@link #markRead}) é um upsert atômico {@code ON CONFLICT} numa tabela sem
- * model gerado — PO não cobre o upsert atômico, então o SQL cru é a escolha
- * robusta, isolada aqui.
+ * <p>Set-based queries (JOIN/aggregation/UNION) are plain SQL on purpose; expressing them
+ * through POs would be N+1. The only write ({@link #markRead}) is an atomic
+ * {@code ON CONFLICT} upsert on a table without a generated model, which PO does not support.
  */
 public class RequestQueryService {
 
     private static final CLogger log = CLogger.getCLogger(RequestQueryService.class);
 
-    /** Fluxo de status da Central no tenant atual (ver {@link RequestBoardConfig}). */
+    /** Status category used by the request center for the current tenant (see {@link RequestBoardConfig}). */
     public static int statusCategoryId() {
         return RequestBoardConfig.statusCategoryId(Env.getCtx());
     }
@@ -52,42 +48,41 @@ public class RequestQueryService {
     // Lookups (via PO)
     // =========================================================================
 
-    /** Status do fluxo da Central, ordenados por SeqNo. */
+    /** Statuses of the request center's status category, ordered by SeqNo. */
     public static List<MStatus> statuses() {
         return new Query(Env.getCtx(), MStatus.Table_Name,
                 "R_StatusCategory_ID=? AND IsActive='Y'", null)
                 .setParameters(statusCategoryId()).setOrderBy("SeqNo").list();
     }
 
-    /** Tipos de solicitação do fluxo da Central, ordenados por Name. */
+    /** Request types of the request center's status category, ordered by Name. */
     public static List<MRequestType> requestTypes() {
         return new Query(Env.getCtx(), MRequestType.Table_Name,
                 "R_StatusCategory_ID=? AND IsActive='Y'", null)
                 .setParameters(statusCategoryId()).setOrderBy("Name").list();
     }
 
-    /** Papéis ativos do client (+ System 0). */
+    /** Active roles of the client and System. */
     public static List<MRole> roles(int clientId) {
         return new Query(Env.getCtx(), MRole.Table_Name, "IsActive='Y' AND AD_Client_ID IN (0,?)", null)
                 .setParameters(clientId).setOrderBy("Name").<MRole>list();
     }
 
-    /** Grupos ativos do client (+ System 0). */
+    /** Active groups of the client and System. */
     public static List<MGroup> groups(int clientId) {
         return new Query(Env.getCtx(), MGroup.Table_Name, "IsActive='Y' AND AD_Client_ID IN (0,?)", null)
                 .setParameters(clientId).setOrderBy("Name").<MGroup>list();
     }
 
-    /** Categorias de solicitação do client, ordenadas por Name. */
+    /** Request categories of the client, ordered by Name. */
     public static List<MRequestCategory> categories(int clientId) {
         return new Query(Env.getCtx(), MRequestCategory.Table_Name,
                 "IsActive='Y' AND AD_Client_ID=?", null)
                 .setParameters(clientId).setOrderBy("Name").list();
     }
 
-    /** Possíveis responsáveis: mesma validação dinâmica do lookup nativo de
-     *  SalesRep_ID do R_Request (AD_Reference 286) — só usuários cujo C_BPartner
-     *  é Empregado OU SalesRep, não os 100+ do client. */
+    /** Possible owners. Mirrors the dynamic validation of the standard R_Request.SalesRep_ID
+     *  lookup (AD_Reference 286): only users whose business partner is an employee or sales rep. */
     public static List<MUser> owners(int clientId) {
         return new Query(Env.getCtx(), MUser.Table_Name,
                 "IsActive='Y' AND AD_Client_ID IN (0, ?) AND EXISTS (SELECT 1 FROM C_BPartner bp "
@@ -96,16 +91,16 @@ public class RequestQueryService {
     }
 
     // =========================================================================
-    // Listagem (via PO) — where/params montados na form a partir dos filtros
+    // Listing (via PO); WHERE and parameters are built by the form from its filters
     // =========================================================================
 
-    /** Lista de solicitações pelo WHERE + params já montados (lista e kanban). */
+    /** Requests matching the given WHERE clause and parameters (list and kanban views). */
     public static List<MRequest> searchRequests(String where, List<Object> params, String orderBy) {
         return new Query(Env.getCtx(), MRequest.Table_Name, where, null)
                 .setParameters(params).setOrderBy(orderBy).list();
     }
 
-    /** Filhas de uma solicitação pelo vínculo nativo R_RequestRelated_ID (mais recentes por último). */
+    /** Child requests linked via R_RequestRelated_ID, oldest first. */
     public static List<MRequest> childrenOf(int parentId) {
         if (parentId <= 0) return Collections.emptyList();
         return new Query(Env.getCtx(), MRequest.Table_Name, "R_RequestRelated_ID=? AND IsActive='Y'", null)
@@ -113,10 +108,10 @@ public class RequestQueryService {
     }
 
     // =========================================================================
-    // Leituras escalares
+    // Scalar reads
     // =========================================================================
 
-    /** Template de card por escopo (cascata grupo → categoria → tipo; null = card padrão). */
+    /** Card template resolved by scope: group, then category, then type; null means the default card. */
     public static String cardTemplate(int groupId, int categoryId, int typeId) {
         if (groupId > 0) {
             String t = DB.getSQLValueString(null, "SELECT RKR_CardTemplate FROM R_Group WHERE R_Group_ID=?", groupId);
@@ -133,25 +128,25 @@ public class RequestQueryService {
         return null;
     }
 
-    /** URL da pasta padrão do Tipo (projeto). */
+    /** Default folder URL of the request type. */
     public static String typeFolderUrl(int typeId) {
         if (typeId <= 0) return null;
         return DB.getSQLValueString(null, "SELECT RKR_FolderUrl FROM R_RequestType WHERE R_RequestType_ID=?", typeId);
     }
 
-    /** Total de iterações (R_RequestUpdate) da solicitação. */
+    /** Number of updates (R_RequestUpdate) of the request. */
     public static int iterationCount(int reqId) {
         return DB.getSQLValueEx(null, "SELECT COUNT(*) FROM R_RequestUpdate WHERE R_Request_ID=?", reqId);
     }
 
-    /** Contagem de relacionadas (filhas) — query leve pro badge do card. */
+    /** Number of active child requests. */
     public static int childCount(int reqId) {
         if (reqId <= 0) return 0;
         int n = DB.getSQLValueEx(null, "SELECT COUNT(*) FROM R_Request WHERE R_RequestRelated_ID=? AND IsActive='Y'", reqId);
         return n < 0 ? 0 : n;
     }
 
-    /** Contagem de relacionadas (filhas) em status ainda ABERTO — pro card (regra "pendente/cinza enquanto houver filha aberta"). */
+    /** Number of active child requests whose status is not closed. */
     public static int openChildCount(int reqId) {
         if (reqId <= 0) return 0;
         int n = DB.getSQLValueEx(null,
@@ -160,8 +155,8 @@ public class RequestQueryService {
         return n < 0 ? 0 : n;
     }
 
-    /** Iterações não-vistas pelo usuário (Created > z_LastReadDate do ledger, ou todas se nunca abriu) —
-     *  pro card do kanban. Mesma semântica do badge "novas" da lista; sai do MESMO timestamp do ledger. */
+    /** Updates not yet seen by the user: created after the user's z_LastReadDate, or all of them if
+     *  the user never opened the request. Uses the same read ledger as {@link #unreadIds}. */
     public static int unreadUpdateCount(int reqId, int userId) {
         if (reqId <= 0 || userId <= 0) return 0;
         int n = DB.getSQLValueEx(null,
@@ -172,7 +167,7 @@ public class RequestQueryService {
         return n < 0 ? 0 : n;
     }
 
-    /** Identificador curto do registro via a coluna de nome usual da tabela (1 query leve). */
+    /** Short identifier of a record (Name or DocumentNo) for a fixed set of known tables; null otherwise. */
     public static String recordIdentifier(String tableName, int recordId) {
         if (Util.isEmpty(tableName, true) || recordId <= 0) return null;
         String col = null;
@@ -192,7 +187,7 @@ public class RequestQueryService {
         }
     }
 
-    /** Registro AD_User é um lead (sales ou vendor)? 1 query leve. */
+    /** Whether the AD_User is a sales or vendor lead. */
     public static boolean isLead(int userId) {
         if (userId <= 0) return false;
         return "Y".equals(DB.getSQLValueString(null,
@@ -201,11 +196,11 @@ public class RequestQueryService {
     }
 
     // =========================================================================
-    // Consultas analíticas (set-based) — SQL cru de propósito
+    // Set-based queries (plain SQL on purpose)
     // =========================================================================
 
-    /** Dentre os IDs dados, quais NÃO foram lidos pelo usuário (sem registro ou leitura anterior
-     *  à última mudança = R_Request.Updated ou a última R_RequestUpdate). Uma query só. */
+    /** IDs among {@code ids} not read by the user: no read record, or last read before the latest
+     *  change (R_Request.Updated or the newest R_RequestUpdate). Single query. */
     public static Set<Integer> unreadIds(List<Integer> ids, int userId) {
         Set<Integer> out = new HashSet<>();
         if (ids == null || ids.isEmpty() || userId <= 0) return out;
@@ -231,9 +226,9 @@ public class RequestQueryService {
         return out;
     }
 
-    /** Contagens em lote pra lista: nº de iterações (R_RequestUpdate) e de relacionadas (filhas via
-     *  R_RequestRelated_ID) por solicitação. Duas queries agregadas (não N+1). Mapa reqId →
-     *  int[]{iterações, relacionadas}; ausente = ambos 0. */
+    /** Batch counts per request: updates (R_RequestUpdate) and active children (R_RequestRelated_ID),
+     *  using two aggregate queries. Maps request ID to {@code int[]{updates, children}}; a missing
+     *  entry means both are 0. */
     public static Map<Integer, int[]> activityCounts(List<Integer> ids) {
         Map<Integer, int[]> out = new HashMap<>();
         if (ids == null || ids.isEmpty()) return out;
@@ -267,8 +262,9 @@ public class RequestQueryService {
         }
     }
 
-    /** Recibo de leitura: entre os ENVOLVIDOS (responsável + quem interagiu via iterações), quem já
-     *  viu a solicitação e quando. "Visto" = z_LastReadDate >= última mudança. */
+    /** Read receipt: for each involved user (the owner and anyone who added an update), when they
+     *  last read the request. A user has seen the latest state if their read time is at or after
+     *  {@link ReadReceipt#lastChange}. Returns null on error. */
     public static ReadReceipt readReceipt(int reqId) {
         ReadReceipt rc = new ReadReceipt();
         PreparedStatement ps = null;
@@ -299,7 +295,7 @@ public class RequestQueryService {
         return rc;
     }
 
-    /** Linhas do recibo de leitura ("visto por") + o timestamp da última mudança (igual pra todas). */
+    /** Read receipt rows plus the timestamp (epoch seconds) of the request's latest change. */
     public static final class ReadReceipt {
         public long lastChange;
         public final List<Row> rows = new ArrayList<>();
@@ -307,7 +303,7 @@ public class RequestQueryService {
         public static final class Row {
             public final int uid;
             public final String name;
-            public final long readEpoch; // epoch seconds; 0 = nunca leu
+            public final long readEpoch; // epoch seconds; 0 = never read
 
             Row(int uid, String name, long readEpoch) {
                 this.uid = uid; this.name = name; this.readEpoch = readEpoch;
@@ -316,12 +312,11 @@ public class RequestQueryService {
     }
 
     // =========================================================================
-    // Write — ledger de leitura (upsert atômico)
+    // Write: read ledger (atomic upsert)
     // =========================================================================
 
-    /** Marca a solicitação como lida pelo usuário (upsert no ledger RKR_Request_Read).
-     *  SQL cru de propósito: a tabela não tem model gerado e o {@code ON CONFLICT}
-     *  dá o upsert atômico que o PO não cobre. */
+    /** Marks the request as read by the user (upsert into RKR_Request_Read). Plain SQL on purpose:
+     *  the table has no generated model and {@code ON CONFLICT} gives an atomic upsert PO lacks. */
     public static void markRead(int reqId, int userId) {
         if (reqId <= 0 || userId <= 0) return;
         try {

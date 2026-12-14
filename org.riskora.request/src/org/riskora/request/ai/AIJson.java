@@ -1,29 +1,29 @@
 package org.riskora.request.ai;
 
 /**
- * Extrai o payload JSON da resposta de um LLM — fonte única para a escolha por IA do plugin
- * e para as features de IA da Riskora ({@code EvalAIEngine.sanitizeJsonResponse} delega aqui).
+ * Extracts the JSON payload from an LLM reply. Used by the plugin's AI choice and reusable
+ * by a host platform's own AI features.
  */
 public final class AIJson {
 
     private AIJson() {}
 
     /**
-     * Remove os markdown fences ancorados no início/fim (o Claude costuma envolver o JSON em
-     * {@code ```json ... ```}) e, se ainda houver texto em volta, recorta do primeiro
-     * {@code '{'} ao último {@code '}'}.
+     * Removes markdown fences anchored at the start/end (models often wrap JSON in
+     * {@code ```json ... ```}) and, if there is still surrounding text, cuts from the first
+     * {@code '{'} to the last {@code '}'}.
      *
-     * @throws IllegalArgumentException resposta vazia ou sem objeto JSON
+     * @param raw the LLM reply
+     * @return the JSON object text
+     * @throws IllegalArgumentException if the reply is empty or has no JSON object
      */
     public static String sanitize(String raw) {
         if (raw == null) {
             throw new IllegalArgumentException("Empty AI reply");
         }
 
-        // Remove APENAS markdown fences ancorados no inicio/fim da resposta
-        // (Claude costuma envolver o JSON em ```json ... ```). Um replace
-        // global mutilaria conteudo legitimo que contenha "```" no meio de
-        // strings do payload.
+        // Remove ONLY fences anchored at the start/end: a global replace would corrupt
+        // legitimate "```" inside payload strings.
         String sanitized = raw.trim();
         sanitized = sanitized.replaceFirst("(?s)^```(?:json)?\\s*", "");
         sanitized = sanitized.replaceFirst("(?s)\\s*```\\s*$", "");

@@ -9,11 +9,10 @@ import org.riskora.request.engine.OrchestratorEngine;
 import org.riskora.request.i18n.RequestMsg;
 
 /**
- * Processo genérico "Executar Ação da Solicitação" — ponto de entrada único da
- * UI (botão na janela nativa de R_Request) que delega ao {@link OrchestratorEngine}.
- * Substitui a pilha de processos "executar comando" por UM processo config-driven:
- * o código da ação ({@code RKR_ActionCode}) seleciona a transição; o motor resolve
- * os efeitos a partir da config {@code RKR_Request_*}.
+ * Generic "Execute Request Action" process: the UI entry point (a button on the
+ * R_Request window) that delegates to {@link OrchestratorEngine}. The action code
+ * ({@code RKR_ActionCode}) selects the transition; the engine resolves the effects
+ * from the {@code RKR_Request_*} configuration.
  */
 public class ProcExecuteRequestAction extends SvrProcess {
 

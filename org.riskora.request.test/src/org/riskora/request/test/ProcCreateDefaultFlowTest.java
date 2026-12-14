@@ -23,10 +23,10 @@ import org.riskora.request.service.RequestBoardConfig;
 import org.riskora.request.test.support.RequiresDatabase;
 
 /**
- * Processo "Create Default Request Flow" (C3). Roda no client de teste
- * ({@code REQO_TEST_CLIENT_ID}, default 11 - GardenWorld) dentro de uma transação que é desfeita no
- * fim: nada fica no banco. O caso positivo desativa, na mesma transação, as transições que o
- * client já tem (o processo só recusa quando há transição ativa).
+ * "Create Default Request Flow" process. Runs on the test client ({@code REQO_TEST_CLIENT_ID},
+ * default 11 - GardenWorld) inside a transaction that is rolled back at the end, so nothing is
+ * persisted. The positive cases first deactivate, in the same transaction, the client's existing
+ * transitions, since the process refuses to run while any transition is active.
  */
 public class ProcCreateDefaultFlowTest extends RequiresDatabase {
 

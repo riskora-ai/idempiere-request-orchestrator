@@ -13,9 +13,9 @@ import org.riskora.request.engine.DefaultRequestExpressionEvaluator;
 import org.riskora.request.expression.ExpressionNamespaces;
 
 /**
- * Avaliador padrão do plugin de solicitações (o que roda sem a Riskora): namespaces
- * {@code math:}/{@code datas:} da fonte única {@link ExpressionNamespaces}, grafia
- * {@code Math.}/{@code Datas.} aceita, literal intacto e sandbox fail-safe. Sem banco.
+ * Default expression evaluator: {@code math:}/{@code datas:} namespaces from the single source
+ * {@link ExpressionNamespaces}, the {@code Math.}/{@code Datas.} spelling, string literals left
+ * untouched and a fail-safe sandbox. No database needed.
  */
 public class DefaultRequestExpressionEvaluatorTest {
 

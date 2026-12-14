@@ -3,35 +3,36 @@ package org.riskora.request.spi;
 import java.util.Properties;
 
 /**
- * SPI de INFRAESTRUTURA de LLM — "dado o system + user + o formato de saída, responda".
- * A feature de IA (escolha por IA: atribuição e classificação) mora no plugin
- * ({@code org.riskora.request.ai.RequestAIChooser}); quem implementa este SPI só decide
- * QUAL modelo/provedor chamar e, se for o caso, registra o consumo.
+ * LLM infrastructure SPI: "given the system prompt, the user message and the output format,
+ * reply". The AI feature itself (AI choice for assignment and classification) lives in the
+ * plugin ({@code org.riskora.request.ai.RequestAIChooser}); an implementation of this SPI
+ * only decides WHICH model/provider to call and, if needed, records usage.
  *
  * <ul>
- *   <li>Riskora ({@code org.riskora.base}, ranking 1): produto de IA por feature
- *       ({@code Z_Provider_Product}), {@code AIProviderFactory} e bilhetagem em {@code Z_Usage}.</li>
- *   <li>Bundle opcional {@code org.riskora.request.ai.anthropic} (ranking 0): Claude via SDK
- *       oficial, chave/modelo por SysConfig — para instalações sem a Riskora.</li>
+ *   <li>The optional bundle {@code org.riskora.request.ai.anthropic} (ranking 0) calls Claude
+ *       through the official SDK, with key and model configured via SysConfig.</li>
+ *   <li>A host platform can register its own implementation with a higher
+ *       {@code service.ranking} (e.g. per-feature model selection and usage billing).</li>
  * </ul>
- * Sem nenhuma implementação, a escolha por IA fica desligada e os callers usam seus fallbacks.
+ * Without any implementation, AI choice is disabled and callers use their fallbacks.
  *
- * <p><b>Transação:</b> pode ser chamado dentro da trx de criação da solicitação — timeout
- * curto, nunca segura locks; registro de consumo vai em trx própria.
+ * <p><b>Transaction:</b> may be called inside the request creation transaction, so use a
+ * short timeout and never hold locks; record usage in a separate transaction.
  */
 public interface IRequestLLM {
 
     /**
-     * @param system       instrução de sistema
-     * @param user         mensagem do usuário
-     * @param schema       exemplo do JSON esperado na resposta (não é JSON Schema formal)
-     * @param featureTag   feature que chama ({@code "ROUTING"} / {@code "CLASSIFY"}) — config/bilhetagem
-     * @param ctx          contexto da sessão
-     * @return a resposta, ou {@code null} se o LLM estiver desligado/indisponível/com erro
+     * @param system       system prompt
+     * @param user         user message
+     * @param schema       example of the expected JSON reply (not a formal JSON Schema)
+     * @param featureTag   calling feature ({@code "ROUTING"} / {@code "CLASSIFY"}), for
+     *                     configuration and usage accounting
+     * @param ctx          session context
+     * @return the reply, or {@code null} if the LLM is disabled, unavailable or failed
      */
     Reply complete(String system, String user, String schema, String featureTag, Properties ctx);
 
-    /** Resposta do LLM: texto (o JSON pedido, possivelmente com fences) + modelo + tokens. */
+    /** LLM reply: text (the requested JSON, possibly wrapped in markdown fences), model and token counts. */
     final class Reply {
         public final String content;
         public final String model;

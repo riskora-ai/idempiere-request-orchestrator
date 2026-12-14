@@ -24,8 +24,8 @@
 						</goals>
 						<configuration>
 							<artifactItems>
-								<!-- Avaliador padrão das condições (gatilhos/VALIDATE) — o bundle
-								     instala sozinho num iDempiere limpo, sem o org.riskora.base. -->
+								<!-- Default condition evaluator (triggers, VALIDATE), so the bundle
+								     works on a plain iDempiere. -->
 								<artifactItem>
 									<groupId>org.apache.commons</groupId>
 									<artifactId>commons-jexl3</artifactId>

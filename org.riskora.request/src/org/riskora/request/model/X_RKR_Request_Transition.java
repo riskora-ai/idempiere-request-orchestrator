@@ -79,8 +79,8 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
       return sb.toString();
     }
 
-	/** Set Transicao de Solicitacao.
-		@param RKR_Request_Transition_ID Transicao (de-para status x acao)
+	/** Set Request Transition.
+		@param RKR_Request_Transition_ID Transition (maps status x action)
 	*/
 	public void setRKR_Request_Transition_ID (int RKR_Request_Transition_ID)
 	{
@@ -90,8 +90,8 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 			set_ValueNoCheck (COLUMNNAME_RKR_Request_Transition_ID, Integer.valueOf(RKR_Request_Transition_ID));
 	}
 
-	/** Get Transicao de Solicitacao.
-		@return Transicao (de-para status x acao)
+	/** Get Request Transition.
+		@return Transition (maps status x action)
 	  */
 	public int getRKR_Request_Transition_ID()
 	{
@@ -132,8 +132,8 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 		return (String)get_Value(COLUMNNAME_Name);
 	}
 
-	/** Set Tipo de Solicitacao.
-		@param R_RequestType_ID Tipo/kanban ao qual a transicao se aplica (0 = qualquer)
+	/** Set Request Type.
+		@param R_RequestType_ID Request type (board) the transition applies to (0 = any)
 	*/
 	public void setR_RequestType_ID (int R_RequestType_ID)
 	{
@@ -143,8 +143,8 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 			set_Value (COLUMNNAME_R_RequestType_ID, Integer.valueOf(R_RequestType_ID));
 	}
 
-	/** Get Tipo de Solicitacao.
-		@return Tipo/kanban ao qual a transicao se aplica (0 = qualquer)
+	/** Get Request Type.
+		@return Request type (board) the transition applies to (0 = any)
 	  */
 	public int getR_RequestType_ID()
 	{
@@ -154,8 +154,8 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 		return ii.intValue();
 	}
 
-	/** Set Estado.
-		@param R_Status_ID Status de origem (coluna do kanban; 0 = qualquer)
+	/** Set Status.
+		@param R_Status_ID Source status (board column; 0 = any)
 	*/
 	public void setR_Status_ID (int R_Status_ID)
 	{
@@ -165,8 +165,8 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 			set_Value (COLUMNNAME_R_Status_ID, Integer.valueOf(R_Status_ID));
 	}
 
-	/** Get Estado.
-		@return Status de origem (coluna do kanban; 0 = qualquer)
+	/** Get Status.
+		@return Source status (board column; 0 = any)
 	  */
 	public int getR_Status_ID()
 	{
@@ -176,7 +176,7 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 		return ii.intValue();
 	}
 
-	/** Set Codigo da Acao.
+	/** Set Action Code.
 		@param RKR_ActionCode Stable code of the outgoing action (e.g. COMPLETE, TRANSFER)
 	*/
 	public void setRKR_ActionCode (String RKR_ActionCode)
@@ -184,7 +184,7 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 		set_Value (COLUMNNAME_RKR_ActionCode, RKR_ActionCode);
 	}
 
-	/** Get Codigo da Acao.
+	/** Get Action Code.
 		@return Stable code of the outgoing action (e.g. COMPLETE, TRANSFER)
 	  */
 	public String getRKR_ActionCode()
@@ -193,7 +193,7 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 	}
 
 	/** Set SeqNo.
-		@param SeqNo Ordem do botao
+		@param SeqNo Button order
 	*/
 	public void setSeqNo (int SeqNo)
 	{
@@ -201,7 +201,7 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 	}
 
 	/** Get SeqNo.
-		@return Ordem do botao
+		@return Button order
 	  */
 	public int getSeqNo()
 	{
@@ -211,32 +211,32 @@ public class X_RKR_Request_Transition extends PO implements I_RKR_Request_Transi
 		return ii.intValue();
 	}
 
-	/** Set Logica de Disponibilidade.
-		@param RKR_AvailableLogic Condicao opcional de disponibilidade da acao
+	/** Set Availability Logic.
+		@param RKR_AvailableLogic Optional condition for the action to be available
 	*/
 	public void setRKR_AvailableLogic (String RKR_AvailableLogic)
 	{
 		set_Value (COLUMNNAME_RKR_AvailableLogic, RKR_AvailableLogic);
 	}
 
-	/** Get Logica de Disponibilidade.
-		@return Condicao opcional de disponibilidade da acao
+	/** Get Availability Logic.
+		@return Optional condition for the action to be available
 	  */
 	public String getRKR_AvailableLogic()
 	{
 		return (String)get_Value(COLUMNNAME_RKR_AvailableLogic);
 	}
 
-	/** Set Confirmacao.
-		@param RKR_ConfirmPrompt Texto pedido antes de executar (ex.: Motivo do cancelamento)
+	/** Set Confirmation.
+		@param RKR_ConfirmPrompt Text asked before executing (e.g. cancellation reason)
 	*/
 	public void setRKR_ConfirmPrompt (String RKR_ConfirmPrompt)
 	{
 		set_Value (COLUMNNAME_RKR_ConfirmPrompt, RKR_ConfirmPrompt);
 	}
 
-	/** Get Confirmacao.
-		@return Texto pedido antes de executar (ex.: Motivo do cancelamento)
+	/** Get Confirmation.
+		@return Text asked before executing (e.g. cancellation reason)
 	  */
 	public String getRKR_ConfirmPrompt()
 	{

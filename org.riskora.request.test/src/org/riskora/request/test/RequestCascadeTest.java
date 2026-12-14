@@ -25,16 +25,15 @@ import org.riskora.request.test.support.RequiresDatabase;
 import org.riskora.request.i18n.RequestMsg;
 
 /**
- * Cascata de solicitações no orquestrador (migration 202611191000):
- * vínculo sucessora × bloqueante no CREATE_CHILD/NO_OPEN_CHILDREN e o efeito RUN_ACTION
- * (mãe/filhas e solicitações vinculadas a um documento).
+ * Request cascades: successor vs. blocking relation in CREATE_CHILD / NO_OPEN_CHILDREN, and the
+ * RUN_ACTION effect (parent/children and requests linked to a document).
  *
- * <p>Cada teste monta o próprio fluxo. Categoria de status, status e tipos são gravados numa
- * transação de fixture COMMITADA e apagados no {@code tearDown}: o {@code MRequest.beforeSave}
- * do core busca {@code MStatus}/{@code MRequestType} pelo cache, sem transação, e não enxerga
- * registro ainda não commitado (NPE em {@code sta.getR_StatusCategory_ID()}). Solicitações,
- * transições e efeitos ficam na transação do teste, que é desfeita no fim — nada fica no banco.
- * Client via {@code REQO_TEST_CLIENT_ID} (default 11, GardenWorld).
+ * <p>Each test builds its own flow. Status category, statuses and request types are saved in a
+ * COMMITTED fixture transaction and deleted in {@code tearDown}: the core
+ * {@code MRequest.beforeSave} reads {@code MStatus}/{@code MRequestType} from the cache, outside
+ * any transaction, and cannot see uncommitted records (NPE on {@code sta.getR_StatusCategory_ID()}).
+ * Requests, transitions and effects live in the test transaction, which is rolled back at the end.
+ * Client from {@code REQO_TEST_CLIENT_ID} (default 11, GardenWorld).
  */
 public class RequestCascadeTest extends RequiresDatabase {
 
@@ -42,10 +41,10 @@ public class RequestCascadeTest extends RequiresDatabase {
 
     private String trxName;
     private Trx trx;
-    /** Trx da fixture (categoria/status/tipos): commitada, apagada no tearDown. */
+    /** Fixture trx (category/statuses/types): committed, deleted in tearDown. */
     private String fixtureTrxName;
 
-    // fluxo de teste: Não iniciado → Executando → Aguardando → Revisar → Encerrado
+    // test flow: Open → In progress → Waiting → In review → Done; types Lead, Quote (Orc), Sheet (Pla)
     private MStatusCategory cat;
     private MStatus stNI, stEX, stAG, stRV, stEN;
     private MRequestType tLead, tOrc, tPla;
@@ -113,7 +112,7 @@ public class RequestCascadeTest extends RequiresDatabase {
         }
     }
 
-    // ------------------------------------------------------------------ vínculo
+    // ------------------------------------------------------------------ relation
 
     @Test
     public void createChildUsesConfiguredTypeRelationAndInheritsRecord() {
@@ -150,7 +149,7 @@ public class RequestCascadeTest extends RequiresDatabase {
         MRequest sub = load(childId);
         Assert.assertEquals(tOrc.get_ID(), sub.getR_RequestType_ID());
         Assert.assertEquals("B", sub.get_ValueAsString("RKR_RelationType"));
-        Assert.assertEquals(0, sub.getAD_Table_ID()); // sem herança por padrão
+        Assert.assertEquals(0, sub.getAD_Table_ID()); // record not inherited by default
     }
 
     @Test
@@ -177,7 +176,7 @@ public class RequestCascadeTest extends RequiresDatabase {
         g2.saveEx();
         setStatusEffect(closeOrc, 20, stEN, "CURRENT");
         MRequest blocking = request(tPla, stEX);
-        blocking.setR_RequestRelated_ID(orc.get_ID()); // sem tipo = bloqueante
+        blocking.setR_RequestRelated_ID(orc.get_ID()); // no relation type = blocking
         blocking.saveEx();
 
         try {
@@ -192,7 +191,7 @@ public class RequestCascadeTest extends RequiresDatabase {
 
     @Test
     public void childClosingRunsReturnActionOnParent() {
-        // Orçamento em Aguardando; ação RETORNO (com NO_OPEN_CHILDREN) leva a Revisar
+        // quote is Waiting; RETORNO (guarded by NO_OPEN_CHILDREN) moves it to In review
         MRequest orc = request(tOrc, stAG);
         MRequestTransition ret = transition(tOrc, stAG, "RETORNO");
         MRequestEffect g = effect(ret, 10, "VALIDATE");
@@ -210,7 +209,7 @@ public class RequestCascadeTest extends RequiresDatabase {
         engine().executeAction(pla.get_ID(), "CONCLUIR", null);
 
         Assert.assertEquals(stEN.get_ID(), load(pla.get_ID()).getR_Status_ID());
-        // o guard da mãe enxergou a filha já encerrada (gravada antes do RUN_ACTION)
+        // the parent guard saw the child already closed (saved before RUN_ACTION)
         Assert.assertEquals(stRV.get_ID(), load(orc.get_ID()).getR_Status_ID());
         Assert.assertTrue(hasNote(orc.get_ID(), RequestMsg.get("REQO_TriggeredBy", RequestMsg.get("REQO_RequestNumber", ""))));
     }
@@ -224,7 +223,7 @@ public class RequestCascadeTest extends RequiresDatabase {
         link(open, lead);
         MRequest closed = request(tLead, stEN);
         link(closed, lead);
-        MRequestTransition qual = transition(tLead, null, "QUALIFICAR"); // qualquer status
+        MRequestTransition qual = transition(tLead, null, "QUALIFICAR"); // any status
         setStatusEffect(qual, 10, stEX, "CURRENT");
         MRequestEffect trig = runActionEffect(null, 10, "LINKED", "QUALIFICAR", null);
 
@@ -253,7 +252,7 @@ public class RequestCascadeTest extends RequiresDatabase {
 
     @Test
     public void unavailableActionIsSkippedWithNote() {
-        MRequest orc = request(tOrc, stEX); // RETORNO só existe a partir de Aguardando
+        MRequest orc = request(tOrc, stEX); // RETORNO is only available from Waiting
         setStatusEffect(transition(tOrc, stAG, "RETORNO"), 10, stRV, "CURRENT");
         MRequest pla = request(tPla, stEX);
         pla.setR_RequestRelated_ID(orc.get_ID());
@@ -307,7 +306,7 @@ public class RequestCascadeTest extends RequiresDatabase {
             engine().executeAction(pla.get_ID(), "CONCLUIR", null);
             Assert.fail("guard da mae reprovado deveria cancelar a acao da filha");
         } catch (AdempiereException expected) {
-            // ok — o chamador (processo) faz rollback da trx inteira
+            // expected: the caller (process) rolls back the whole trx
         }
     }
 
@@ -317,22 +316,22 @@ public class RequestCascadeTest extends RequiresDatabase {
         MRequest pla = request(tPla, stEX);
         pla.setR_RequestRelated_ID(orc.get_ID());
         pla.saveEx();
-        // PING na mãe dispara PONG na filha, que dispara PING de novo na mãe (ciclo)
+        // PING on the parent runs PONG on the child, which runs PING on the parent again (cycle)
         MRequestTransition ping = transition(tOrc, null, "PING");
         runActionEffect(ping, 10, "CHILD", "PONG", null);
         MRequestTransition pong = transition(tPla, null, "PONG");
         setStatusEffect(pong, 10, stRV, "CURRENT");
         runActionEffect(pong, 20, "PARENT", "PING", null);
 
-        engine().executeAction(orc.get_ID(), "PING", null); // não pode estourar pilha nem lançar
+        engine().executeAction(orc.get_ID(), "PING", null); // must neither overflow the stack nor throw
 
         Assert.assertEquals(stRV.get_ID(), load(pla.get_ID()).getR_Status_ID());
     }
 
     @Test
     public void fullScenarioLeadQuoteSheetReview() {
-        // Lead --(sucessora)--> Orçamento --(bloqueante)--> Planilhamento; encerrar o
-        // planilhamento devolve o orçamento pra Revisar
+        // Lead --(successor)--> Quote --(blocking)--> Sheet; closing the sheet moves the
+        // quote back to In review
         MRequestTransition gerarOrc = transition(tLead, stEX, "GERAR_ORC");
         MRequestEffect c1 = effect(gerarOrc, 10, "CREATE_CHILD");
         c1.set_ValueOfColumn("R_RequestType_ID", tOrc.get_ID());
@@ -433,7 +432,7 @@ public class RequestCascadeTest extends RequiresDatabase {
         return tr;
     }
 
-    /** Efeito de transição (ou standalone de gatilho, se {@code tr == null}). */
+    /** Transition effect, or a standalone trigger effect when {@code tr == null}. */
     private MRequestEffect effect(MRequestTransition tr, int seq, String type) {
         MRequestEffect ef = new MRequestEffect(Env.getCtx(), 0, trxName);
         ef.setAD_Org_ID(0);
@@ -464,7 +463,7 @@ public class RequestCascadeTest extends RequiresDatabase {
         return ef;
     }
 
-    /** Cabeçalho "[...]" da nota (texto do AD_Message no idioma da sessão de teste). */
+    /** The "[...]" header of a note (AD_Message text in the test session language). */
     private static String noteHead(String note) {
         int end = note.indexOf(']');
         return end > 0 ? note.substring(0, end + 1) : note;
