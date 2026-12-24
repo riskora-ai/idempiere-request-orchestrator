@@ -834,13 +834,12 @@ public class WRequestForm extends ADForm {
     }
 
 
-    /** Removes the unread bold from the list row immediately (optimistic; the ledger is already written). */
+    /** Removes the unread bold from the list row title immediately (optimistic; the ledger is already
+     *  written). The #no. keeps its fixed style: only the title carries the unread state. */
     private void clearRowBold(int id) {
         Div row = rowByRequestId.get(Integer.valueOf(id));
         if (row == null) return;
-        Object no = row.getAttribute("noLbl");
         Object ti = row.getAttribute("titleLbl");
-        if (no instanceof Label) ((Label) no).setStyle("font-size:12px; font-weight:400; color:#1E293B;");
         if (ti instanceof Label) {
             String s = ((Label) ti).getStyle();
             if (s != null) ((Label) ti).setStyle(s.replace(" font-weight:700;", ""));
@@ -1303,7 +1302,6 @@ public class WRequestForm extends ADForm {
         metaWrap.appendChild(new Html(meta.toString()));
         row.appendChild(metaWrap);
 
-        row.setAttribute("noLbl", noLbl);
         row.setAttribute("titleLbl", titleLbl);
         rowByRequestId.put(Integer.valueOf(id), row);
         return row;

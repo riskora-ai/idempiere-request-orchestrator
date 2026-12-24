@@ -29,13 +29,13 @@ public final class RequestUiStyles {
     public static final String LIST_TEXT        = "#111827";
     public static final String LIST_TEXT2       = "#55607A";
     public static final String LIST_TEXT3       = "#97A2B4";
-    public static final String LIST_ACCENT_WEAK = "color-mix(in srgb, " + ACTION_COLOR + " 10%, #FFFFFF)";
+    public static final String LIST_ACCENT_WEAK = "color-mix(in srgb, " + ACTION_COLOR + " 16%, #FFFFFF)";
 
     /** Navigator row style: thin accent border on the left; the current row gets a light accent background. */
     public static String listRowStyle(String accent, boolean current) {
         String base = "padding:10px 12px; border-bottom:1px solid " + LIST_BORDER + "; cursor:pointer;"
                 + " box-sizing:border-box; border-left:3px solid " + accent + ";";
-        return current ? base + " background:" + LIST_ACCENT_WEAK + ";"
+        return current ? base + " background:" + LIST_ACCENT_WEAK + "; box-shadow: inset 0 0 0 1px " + ACTION_COLOR + ";"
                        : base + " background:" + LIST_SURFACE + ";";
     }
 }

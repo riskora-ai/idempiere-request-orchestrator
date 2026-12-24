@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3
+
+- Request list: opening a request no longer changes the style of its number; only the title shows the unread state.
+- Request list: the open request is clearly highlighted.
+
 ## 1.1.1
 
 - Code comments in English.
